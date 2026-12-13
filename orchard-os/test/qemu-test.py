@@ -17,6 +17,7 @@ Usage:
   qemu-test.py ISO [--tests iso-menu,live,install,installed] [--out DIR]
 """
 import argparse
+import base64
 import os
 import shutil
 import socket
@@ -111,6 +112,14 @@ class VM:
             time.sleep(0.5)
         time.sleep(1)
         subprocess.run(["convert", ppm, str(path)], check=False)
+        if os.environ.get("ORCHARD_LOG_SCREENSHOTS"):
+            # Small JPEG in the job log, for when the uploaded artifacts can't be opened.
+            jpg = str(Path(path).with_suffix(".log.jpg"))
+            subprocess.run(["convert", ppm, "-resize", "800x", "-quality", "55", jpg], check=False)
+            if os.path.exists(jpg):
+                data = base64.encodebytes(Path(jpg).read_bytes()).decode()
+                print(f"\n===SCREENSHOT {Path(path).name} BEGIN===\n{data}===SCREENSHOT END===", flush=True)
+                os.unlink(jpg)
         os.unlink(ppm)
         log(f"screenshot: {path}")
 
@@ -401,6 +410,10 @@ def test_gui_install(iso, work, out):
     except (pexpect.TIMEOUT, AssertionError) as exc:
         vm.screenshot(out / "gui-timeout.png")
         record("gui-install", False, str(exc).splitlines()[0][:120])
+        try:
+            vm.run(f"echo ==CALAMARES-LOG==; tail -n 150 {LOG}; echo ==CALAMARES-OUT==; tail -n 60 /tmp/cala.out", timeout=120)
+        except Exception:
+            pass
     finally:
         vm.kill()
     if not ok:
