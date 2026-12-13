@@ -219,6 +219,11 @@ def test_live_and_install(iso, work, out, do_install):
             "live-installer-layout": "grep -q partitionLayout /etc/calamares/modules/partition.conf",
             "live-clamav": "clamscan --version",
             "live-vbox-guest": "test -e /usr/bin/VBoxClient",
+            "live-doctor": "orchard-doctor --json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d[\"problems\"], \"problem(s)\"); assert d[\"items\"]'",
+            "live-find": "mkdir -p ~/Documents && echo 'orchard exam notes' > ~/Documents/orchard-test-note.txt && "
+                         "orchard-find --no-ai --json \"notes containing 'exam' in documents\" | grep -q orchard-test-note",
+            "live-find-pdf-text": "command -v pdftotext",
+            "live-tiling": "DISPLAY=:0 XAUTHORITY=/home/orchard/.Xauthority xfconf-query -c xfwm4 -p /general/tile_on_move | grep -q true",
         }
         for name, cmd in checks.items():
             record(name, vm.run(cmd) == 0)

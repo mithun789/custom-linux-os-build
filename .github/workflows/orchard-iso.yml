@@ -26,6 +26,22 @@ permissions:
   actions: read
 
 jobs:
+  unit-tests:
+    # Fast checks of the Orchard tools that need no VM (about a minute).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shell syntax of the Orchard tools
+        run: |
+          for f in orchard-os/overlay/usr/bin/* orchard-os/build-iso.sh orchard-os/hooks/*.sh; do
+            head -1 "$f" | grep -q 'bash\|/sh' && bash -n "$f" && echo "ok $f"
+          done
+      - name: Python tools compile
+        run: python3 -m py_compile orchard-os/overlay/usr/lib/orchard/*.py orchard-os/test/*.py
+      - name: orchard-find and orchard-doctor tests
+        run: python3 orchard-os/test/test_tools.py
+
   build:
     if: github.event_name != 'workflow_dispatch' || inputs.iso_run_id == ''
     runs-on: ubuntu-24.04

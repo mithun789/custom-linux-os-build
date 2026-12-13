@@ -2,7 +2,7 @@
 # Per-user desktop setup. Runs at every XFCE login; first-run work is
 # done once and recorded in ~/.config/orchard/setup-version.
 set -u
-VERSION=4
+VERSION=5
 state="$HOME/.config/orchard"
 mkdir -p "$state"
 
@@ -40,6 +40,21 @@ if [[ "$(cat "$state/setup-version" 2>/dev/null)" != "$VERSION" ]]; then
     k '<Primary><Shift>Escape' gnome-system-monitor
     k 'F4' orchard-launchpad
     k '<Super>Tab' orchard-launchpad
+    k '<Super>f' 'orchard-find --gui'
+
+    # Window tiling: drag a window to a screen edge to snap it, or use
+    # Super+arrows (halves) and Super+Alt+arrows (quarters).
+    xfconf-query -c xfwm4 -p /general/tile_on_move --create -t bool -s true
+    xfconf-query -c xfwm4 -p /general/snap_to_border --create -t bool -s true
+    w() { xfconf-query -c xfce4-keyboard-shortcuts -p "/xfwm4/custom/$1" --create -t string -s "$2"; }
+    w '<Super>Left' tile_left_key
+    w '<Super>Right' tile_right_key
+    w '<Super>Up' maximize_window_key
+    w '<Super>Down' hide_window_key
+    w '<Super><Alt>Left' tile_up_left_key
+    w '<Super><Alt>Right' tile_up_right_key
+    w '<Super><Alt><Shift>Left' tile_down_left_key
+    w '<Super><Alt><Shift>Right' tile_down_right_key
 
     # App menus live in the menu bar.
     xfconf-query -c xsettings -p /Gtk/ShellShowsMenubar --create -t bool -s true
