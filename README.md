@@ -26,6 +26,8 @@ Screenshots come from the automated QEMU test run.
 - Spotlight search: `Super+Space`. Launchpad: `F4`. Activity Monitor: `Ctrl+Shift+Esc`
 - Screenshots: `Ctrl+Shift+3` (screen), `Ctrl+Shift+4` (area). Files: `Super+E`. Terminal: `Super+T`
 - Welcome app on first login with the common setup tasks
+- **Find Files** (`Super+F`, `orchard-find`): search your files in plain words, such as "PDFs about taxes from last month" or "photos bigger than 5 MB in Downloads". Works offline with a built-in parser; when Orchard AI is set up, the local model reads harder questions. Looks inside text files and PDFs
+- Window tiling: drag a window to a screen edge to snap it, or use `Super+Left/Right` for halves, `Super+Up` to maximize, `Super+Alt+Left/Right` and `Super+Alt+Shift+Left/Right` for quarters
 
 **AI (local first, cloud optional)**
 - **Orchard Agent** (`orchard-agent`, `Super+C`): an AI agent in the terminal, similar in spirit to Claude Code. It plans, runs commands, reads and edits files, writes and tests code, searches and reads the web, and reports system status (CPU, memory, disk, GPU, network, failed services, listening ports, security alerts)
@@ -37,6 +39,7 @@ Screenshots come from the automated QEMU test run.
 - The `ai`, `ai-models` and `jarvis` commands from earlier releases still work
 
 **Security and reliability**
+- **Orchard Doctor** (`orchard-doctor`, or Health check in the Welcome app): one read-only check of services, disk space, memory, updates and pending reboots, network, firewall and Guard alerts, journal errors, clock, graphics drivers, local AI and restore points, with a plain fix for each problem. `--explain` has the AI explain the report, `--fix` hands it to Orchard Agent (every change still asks first)
 - **Orchard Guard**: checks every 5 minutes for new listening ports, failed logins and sudo attempts, programs running from `/tmp` or `/dev/shm`, long CPU hogs (crypto miners), and changes to users, sudoers, SSH and services. Alerts show as desktop notifications and go to `/var/log/orchard/guard-alerts.log`
 - ClamAV antivirus with daily scans of Downloads and temp folders (`orchard-guard scan` for on-demand scans, ClamTk for a GUI)
 - Firewall (ufw) on by default: incoming blocked, outgoing allowed
@@ -96,7 +99,7 @@ Full instructions, the layout of the build system and how to change things: [orc
 
 ## Tests
 
-`orchard-os/test/qemu-test.py` boots the ISO in QEMU on BIOS and UEFI, checks the live desktop and installer, installs to a virtual disk and boots the installed system. The GitHub Actions workflow `.github/workflows/orchard-iso.yml` runs the build and these tests and publishes the ISO when you push a `v*` tag.
+`orchard-os/test/qemu-test.py` boots the ISO in QEMU on BIOS and UEFI, checks the live desktop and installer, installs to a virtual disk and boots the installed system. The GitHub Actions workflow `.github/workflows/orchard-iso.yml` runs unit tests for the Orchard tools (`orchard-os/test/test_tools.py`), the build, these tests and a full graphical install with Calamares, and publishes the ISO when you push a `v*` tag only after the graphical install passes. To re-test an ISO from an earlier run without rebuilding, start the workflow by hand with `iso_run_id` set to that run.
 
 ## Earlier versions
 
