@@ -19,6 +19,7 @@ Usage:
 import argparse
 import base64
 import os
+import shlex
 import shutil
 import socket
 import subprocess
@@ -348,15 +349,6 @@ def test_gui_install(iso, work, out):
                 time.sleep(10)
             return False
 
-        def win_origin():
-            vm.send(f"{X} xdotool search --name 'Installer' getwindowgeometry | sed -n 's/.*Position: \\([0-9]*\\),\\([0-9]*\\).*/GEO \\1 \\2/p'")
-            vm.child.expect(r"GEO (\d+) (\d+)", timeout=60)
-            return int(vm.child.match.group(1)), int(vm.child.match.group(2))
-
-        def click(rx, ry):
-            ox, oy = win_origin()
-            vm.run(f"{X} xdotool mousemove {ox + rx} {oy + ry} click 1")
-
         def key(k):
             vm.run(f"{X} xdotool key --delay 200 {k}")
 
@@ -364,28 +356,27 @@ def test_gui_install(iso, work, out):
         vm.screenshot(out / "gui-welcome.png")
         key("alt+n"); time.sleep(15 * SLOW)            # -> Location
         key("alt+n"); time.sleep(15 * SLOW)            # -> Keyboard
-        key("alt+n"); time.sleep(25 * SLOW)            # -> Partitions
-        click(209, 207); time.sleep(3 * SLOW)          # Manual, then back to Erase so the plan is computed
-        click(209, 98); time.sleep(15 * SLOW)
+        key("alt+n"); time.sleep(25 * SLOW)            # -> Partitions ("Erase disk" is the default)
         vm.screenshot(out / "gui-partitions.png")
         assert wait_log("CreatePartitionJob|Create new .*partition", 120), "erase-disk plan has no partitions"
         key("alt+n"); time.sleep(15 * SLOW)            # -> Users
-        click(98, 79)
-        vm.run(f"{X} xdotool type --delay 80 'Orchard Tester'")
-        click(98, 143)
-        vm.run(f"{X} xdotool key ctrl+a BackSpace type --delay 80 {GUI_USER}")
-        click(98, 271)
-        vm.run(f"{X} xdotool type --delay 80 '{GUI_PASS}'")
-        click(305, 271)
-        vm.run(f"{X} xdotool type --delay 80 '{GUI_PASS}'")
+        # Keyboard only: the name field has focus when the page opens, Tab moves
+        # name -> login name -> computer name -> password -> repeat password.
+        # (Clicking by position missed the fields and typed everything into the name.)
+        def typ(text):
+            vm.run(f"{X} xdotool type --delay 60 {shlex.quote(text)}")
+        typ("Orchard Tester")
+        key("Tab"); key("ctrl+a"); typ(GUI_USER)
+        key("Tab")                                     # computer name: keep the suggestion
+        key("Tab"); typ(GUI_PASS)
+        key("Tab"); typ(GUI_PASS)
         time.sleep(5)
         vm.screenshot(out / "gui-users.png")
         key("alt+n"); time.sleep(15 * SLOW)            # -> Summary
         vm.screenshot(out / "gui-summary.png")
-        click(851, 623); time.sleep(8 * SLOW)          # Install button (bottom right)
+        key("alt+i"); time.sleep(8 * SLOW)             # Install
         vm.screenshot(out / "gui-confirm.png")
-        key("alt+i"); time.sleep(3)                    # "Install Now" in the confirmation
-        key("Return")
+        key("alt+i"); time.sleep(5)                    # "Install now" in the confirmation
         if not wait_log("Starting job", 600):
             vm.screenshot(out / "gui-not-started.png")
             raise AssertionError("installation did not start after pressing Install")
