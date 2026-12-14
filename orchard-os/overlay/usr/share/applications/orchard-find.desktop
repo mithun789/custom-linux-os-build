@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Find Files
+Comment=Find files by describing them, like "pdfs from last week" (Super+F)
+Exec=orchard-find --gui
+Icon=system-search
+Categories=Utility;
+Keywords=find;search;files;ai;locate;

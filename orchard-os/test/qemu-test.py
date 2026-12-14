@@ -17,7 +17,9 @@ Usage:
   qemu-test.py ISO [--tests iso-menu,live,install,installed] [--out DIR]
 """
 import argparse
+import base64
 import os
+import shlex
 import shutil
 import socket
 import subprocess
@@ -111,6 +113,14 @@ class VM:
             time.sleep(0.5)
         time.sleep(1)
         subprocess.run(["convert", ppm, str(path)], check=False)
+        if os.environ.get("ORCHARD_LOG_SCREENSHOTS"):
+            # Small JPEG in the job log, for when the uploaded artifacts can't be opened.
+            jpg = str(Path(path).with_suffix(".log.jpg"))
+            subprocess.run(["convert", ppm, "-resize", "800x", "-quality", "55", jpg], check=False)
+            if os.path.exists(jpg):
+                data = base64.encodebytes(Path(jpg).read_bytes()).decode()
+                print(f"\n===SCREENSHOT {Path(path).name} BEGIN===\n{data}===SCREENSHOT END===", flush=True)
+                os.unlink(jpg)
         os.unlink(ppm)
         log(f"screenshot: {path}")
 
@@ -210,6 +220,11 @@ def test_live_and_install(iso, work, out, do_install):
             "live-installer-layout": "grep -q partitionLayout /etc/calamares/modules/partition.conf",
             "live-clamav": "clamscan --version",
             "live-vbox-guest": "test -e /usr/bin/VBoxClient",
+            "live-doctor": "orchard-doctor --json | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d[\"problems\"], \"problem(s)\"); assert d[\"items\"]'",
+            "live-find": "mkdir -p ~/Documents && echo 'orchard exam notes' > ~/Documents/orchard-test-note.txt && "
+                         "orchard-find --no-ai --json \"notes containing 'exam' in documents\" | grep -q orchard-test-note",
+            "live-find-pdf-text": "command -v pdftotext",
+            "live-tiling": "DISPLAY=:0 XAUTHORITY=/home/orchard/.Xauthority xfconf-query -c xfwm4 -p /general/tile_on_move | grep -q true",
         }
         for name, cmd in checks.items():
             record(name, vm.run(cmd) == 0)
@@ -334,15 +349,6 @@ def test_gui_install(iso, work, out):
                 time.sleep(10)
             return False
 
-        def win_origin():
-            vm.send(f"{X} xdotool search --name 'Installer' getwindowgeometry | sed -n 's/.*Position: \\([0-9]*\\),\\([0-9]*\\).*/GEO \\1 \\2/p'")
-            vm.child.expect(r"GEO (\d+) (\d+)", timeout=60)
-            return int(vm.child.match.group(1)), int(vm.child.match.group(2))
-
-        def click(rx, ry):
-            ox, oy = win_origin()
-            vm.run(f"{X} xdotool mousemove {ox + rx} {oy + ry} click 1")
-
         def key(k):
             vm.run(f"{X} xdotool key --delay 200 {k}")
 
@@ -350,28 +356,27 @@ def test_gui_install(iso, work, out):
         vm.screenshot(out / "gui-welcome.png")
         key("alt+n"); time.sleep(15 * SLOW)            # -> Location
         key("alt+n"); time.sleep(15 * SLOW)            # -> Keyboard
-        key("alt+n"); time.sleep(25 * SLOW)            # -> Partitions
-        click(209, 207); time.sleep(3 * SLOW)          # Manual, then back to Erase so the plan is computed
-        click(209, 98); time.sleep(15 * SLOW)
+        key("alt+n"); time.sleep(25 * SLOW)            # -> Partitions ("Erase disk" is the default)
         vm.screenshot(out / "gui-partitions.png")
         assert wait_log("CreatePartitionJob|Create new .*partition", 120), "erase-disk plan has no partitions"
         key("alt+n"); time.sleep(15 * SLOW)            # -> Users
-        click(98, 79)
-        vm.run(f"{X} xdotool type --delay 80 'Orchard Tester'")
-        click(98, 143)
-        vm.run(f"{X} xdotool key ctrl+a BackSpace type --delay 80 {GUI_USER}")
-        click(98, 271)
-        vm.run(f"{X} xdotool type --delay 80 '{GUI_PASS}'")
-        click(305, 271)
-        vm.run(f"{X} xdotool type --delay 80 '{GUI_PASS}'")
+        # Keyboard only: the name field has focus when the page opens, Tab moves
+        # name -> login name -> computer name -> password -> repeat password.
+        # (Clicking by position missed the fields and typed everything into the name.)
+        def typ(text):
+            vm.run(f"{X} xdotool type --delay 60 {shlex.quote(text)}")
+        typ("Orchard Tester")
+        key("Tab"); key("ctrl+a"); typ(GUI_USER)
+        key("Tab")                                     # computer name: keep the suggestion
+        key("Tab"); typ(GUI_PASS)
+        key("Tab"); typ(GUI_PASS)
         time.sleep(5)
         vm.screenshot(out / "gui-users.png")
         key("alt+n"); time.sleep(15 * SLOW)            # -> Summary
         vm.screenshot(out / "gui-summary.png")
-        click(851, 623); time.sleep(8 * SLOW)          # Install button (bottom right)
+        key("alt+i"); time.sleep(8 * SLOW)             # Install
         vm.screenshot(out / "gui-confirm.png")
-        key("alt+i"); time.sleep(3)                    # "Install Now" in the confirmation
-        key("Return")
+        key("alt+i"); time.sleep(5)                    # "Install now" in the confirmation
         if not wait_log("Starting job", 600):
             vm.screenshot(out / "gui-not-started.png")
             raise AssertionError("installation did not start after pressing Install")
@@ -401,6 +406,10 @@ def test_gui_install(iso, work, out):
     except (pexpect.TIMEOUT, AssertionError) as exc:
         vm.screenshot(out / "gui-timeout.png")
         record("gui-install", False, str(exc).splitlines()[0][:120])
+        try:
+            vm.run(f"echo ==CALAMARES-LOG==; tail -n 150 {LOG}; echo ==CALAMARES-OUT==; tail -n 60 /tmp/cala.out", timeout=120)
+        except Exception:
+            pass
     finally:
         vm.kill()
     if not ok:

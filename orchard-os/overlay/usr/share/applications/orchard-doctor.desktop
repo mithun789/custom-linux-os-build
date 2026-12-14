@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Orchard Doctor
+Comment=Check this computer's health and fix problems with AI help
+Exec=orchard-doctor --gui
+Icon=orchard-agent
+Categories=System;Utility;
+Keywords=health;check;diagnose;fix;doctor;problem;troubleshoot;

@@ -194,6 +194,7 @@ python3-gi
 gir1.2-gtk-3.0
 gir1.2-notify-0.7
 zenity
+poppler-utils
 dconf-cli
 neofetch
 libnotify-bin
