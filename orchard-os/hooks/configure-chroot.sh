@@ -186,7 +186,7 @@ systemctl set-default graphical.target
 systemctl enable NetworkManager lightdm 2>/dev/null || true
 systemctl disable systemd-networkd 2>/dev/null || true
 # Security and memory services.
-systemctl enable orchard-guard.timer orchard-scan.timer earlyoom auditd clamav-freshclam 2>/dev/null || true
+systemctl enable orchard-guard.timer orchard-scan.timer orchard-autopilot.timer orchard-autopilot-boot-check.timer earlyoom auditd clamav-freshclam 2>/dev/null || true
 # Firewall on: block incoming connections, allow outgoing.
 if [[ -f /etc/ufw/ufw.conf ]]; then
     sed -i 's/^ENABLED=.*/ENABLED=yes/' /etc/ufw/ufw.conf

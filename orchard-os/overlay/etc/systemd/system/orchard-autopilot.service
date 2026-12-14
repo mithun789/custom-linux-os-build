@@ -1,0 +1,10 @@
+[Unit]
+Description=Orchard Autopilot: look for updates and plan them (installs nothing)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/orchard-autopilot refresh
+Nice=10
+IOSchedulingClass=idle

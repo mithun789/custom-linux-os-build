@@ -1,0 +1,8 @@
+[Unit]
+Description=Run the Orchard Autopilot after-update check a few minutes after boot
+
+[Timer]
+OnBootSec=3min
+
+[Install]
+WantedBy=timers.target

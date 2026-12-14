@@ -225,6 +225,14 @@ def test_live_and_install(iso, work, out, do_install):
                          "orchard-find --no-ai --json \"notes containing 'exam' in documents\" | grep -q orchard-test-note",
             "live-find-pdf-text": "command -v pdftotext",
             "live-tiling": "DISPLAY=:0 XAUTHORITY=/home/orchard/.Xauthority xfconf-query -c xfwm4 -p /general/tile_on_move | grep -q true",
+            "live-agent-version": "orchard-agent --version | grep -q 2.0",
+            "live-agent-tools": "python3 -c 'import sys; sys.path.insert(0, \"/usr/lib/orchard\"); import orchard_agent as a; "
+                                "n={t[\"function\"][\"name\"] for t in a.TOOLS}; assert {\"os_updates\",\"os_health\",\"todo_write\",\"edit_file\"} <= n'",
+            "live-autopilot-plan": "orchard-autopilot plan --json --offline | python3 -c 'import json,sys; d=json.load(sys.stdin); "
+                                   "print(d[\"count\"], \"updates,\", d[\"risk\"], \"risk\"); assert \"steps\" in d'",
+            "live-autopilot-timers": "systemctl is-enabled orchard-autopilot.timer orchard-autopilot-boot-check.timer",
+            "live-autopilot-needs-yes": "sudo orchard-autopilot apply </dev/null; test $? -eq 3",
+            "live-autopilot-status": "orchard-autopilot status",
         }
         for name, cmd in checks.items():
             record(name, vm.run(cmd) == 0)
@@ -250,6 +258,12 @@ def test_live_and_install(iso, work, out, do_install):
         time.sleep(12 * SLOW)
         vm.screenshot(out / "live-apps-light.png")
         vm.run("pkill -x thunar; pkill -f '/usr/share/code/code'; true")
+
+        # Software Updates window (Orchard Autopilot) over the desktop.
+        vm.run(f"({env} orchard-autopilot gui >/tmp/autopilot-gui.log 2>&1 &)")
+        time.sleep(60 * SLOW)
+        vm.screenshot(out / "live-autopilot.png")
+        vm.run("cat /tmp/autopilot-gui.log; pkill -f 'orchard-autopilot gui'; pkill -x zenity; true")
 
         # Graphical installer starts.
         vm.run(f"(sudo -E env {env} calamares >/tmp/calamares.log 2>&1 &)")
@@ -302,6 +316,9 @@ def test_installed(disk, work, out):
                 f"installed-{fw}-firewall": "echo orchard123 | sudo -S ufw status | grep -q 'Status: active'",
                 f"installed-{fw}-restore": "test -x /usr/bin/timeshift -a -x /usr/bin/orchard-restore",
                 f"installed-{fw}-kernel-hwe": "uname -r | grep -qE '^(7|[89])\\.'",
+                f"installed-{fw}-autopilot-timer": "systemctl is-enabled orchard-autopilot.timer",
+                f"installed-{fw}-autopilot-boot-check": "echo orchard123 | sudo -S orchard-autopilot boot-check",
+                f"installed-{fw}-autopilot-plan": "orchard-autopilot plan --offline",
             }
             for name, cmd in checks.items():
                 record(name, vm.run(cmd, timeout=180) == 0)

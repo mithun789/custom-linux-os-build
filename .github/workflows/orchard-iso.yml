@@ -41,6 +41,18 @@ jobs:
         run: python3 -m py_compile orchard-os/overlay/usr/lib/orchard/*.py orchard-os/test/*.py
       - name: orchard-find and orchard-doctor tests
         run: python3 orchard-os/test/test_tools.py
+      - name: Orchard Agent and Autopilot tests
+        run: python3 orchard-os/test/test_agent.py
+      - name: Orchard Agent end to end with a scripted model
+        run: |
+          python3 orchard-os/test/mock_llm.py 18555 & sleep 1
+          home=$(mktemp -d); mkdir -p "$home/.config/orchard"
+          echo '{"provider":"custom","custom_base_url":"http://127.0.0.1:18555/v1"}' > "$home/.config/orchard/agent.json"
+          cd /tmp && HOME="$home" CUSTOM_API_KEY=x python3 "$GITHUB_WORKSPACE/orchard-os/overlay/usr/lib/orchard/orchard_agent.py" \
+            -p custom --yolo "do the test" </dev/null | tee out.txt
+          grep -q 5050 out.txt
+          grep -q "declined this command" out.txt
+          test -f /tmp/orchard-agent-test/hello.py
 
   build:
     if: github.event_name != 'workflow_dispatch' || inputs.iso_run_id == ''
