@@ -200,6 +200,17 @@ class DesktopFiles(unittest.TestCase):
         self.assertIn("k '<Super>s' orchard-control", setup)
         self.assertIn("k '<Super>slash' orchard-shortcuts", setup)
         self.assertIn("orchard-control restore", setup)
+        self.assertIn("/general/unredirect_overlays --create -t bool -s false", setup)
+        self.assertIn("show-trash --create -t bool -s false", setup)
+
+    def test_find_files_box_has_its_own_hint(self):
+        find = (OVERLAY / "usr" / "lib" / "orchard" / "orchard_find.py").read_text()
+        self.assertIn("Describe a file", find)
+        self.assertNotIn('"-lines"', find)   # removed in rofi 1.7
+
+    def test_installer_sidebar_is_light(self):
+        brand = next((OVERLAY / "etc" / "calamares" / "branding").glob("*/branding.desc")).read_text()
+        self.assertIn('SidebarBackground:        "#EDEFF3"', brand)
 
 
 if __name__ == "__main__":

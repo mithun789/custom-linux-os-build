@@ -105,7 +105,8 @@ class Welcome(Gtk.Window):
         w, h = 880, 620
         if mon:
             area = mon.get_workarea()
-            w, h = min(w, area.width - 40), min(h, area.height - 90)
+            # leave room for the dock, which floats over the bottom of the screen
+            w, h = min(w, area.width - 40), min(h, area.height - 150)
         self.set_default_size(w, h)
         self.set_position(Gtk.WindowPosition.CENTER)
 

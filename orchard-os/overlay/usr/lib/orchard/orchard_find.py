@@ -399,7 +399,8 @@ def show_gui(query, f, hits):
     lines = [f"{dt.datetime.fromtimestamp(m):%d %b %H:%M}   {human(s):>9}   {str(p).replace(str(HOME), '~', 1)}"
              for m, s, p in hits]
     if shutil.which("rofi"):
-        r = subprocess.run(["rofi", "-dmenu", "-i", "-p", "Open", "-mesg", describe(f), "-format", "i"],
+        r = subprocess.run(["rofi", "-dmenu", "-i", "-p", "Open", "-mesg", describe(f), "-format", "i"]
+                           + rofi_theme("Filter the results"),
                            input="\n".join(lines), capture_output=True, text=True)
         choice = r.stdout.strip()
     else:
@@ -417,10 +418,27 @@ def show_gui(query, f, hits):
         subprocess.Popen(["xdg-open", str(hits[int(choice)][2])])
 
 
+def rofi_theme(placeholder, lines=None):
+    """Spotlight's theme (it follows Light and Dark) with our own placeholder text."""
+    theme = HOME / ".config" / "rofi" / "orchard-colors.rasi"
+    if not theme.exists():
+        theme = Path("/usr/share/orchard/rofi/spotlight.rasi")
+    extra = 'entry { placeholder: "%s"; }' % placeholder.replace('"', "'")
+    if lines is not None:
+        extra += " listview { lines: %d; }" % lines
+    else:  # results: show how the request was understood above the list
+        extra += (" mainbox { children: [ inputbar, message, listview ]; }"
+                  " message { padding: 2px 14px; } textbox { text-color: @fg-dim; }")
+    args = ["-theme-str", extra]
+    return (["-theme", str(theme)] if theme.exists() else []) + args
+
+
 def ask_query_gui():
     if shutil.which("rofi"):
-        r = subprocess.run(["rofi", "-dmenu", "-p", "Find files", "-lines", "0",
-                            "-mesg", "Describe the file, e.g. \"pdfs from last week\" or \"blender models in Documents\""],
+        # Same look as Spotlight; the box says what to type (it used to show Spotlight's
+        # "Search apps, files and commands", which is not what this box does).
+        r = subprocess.run(["rofi", "-dmenu", "-p", "Find files"]
+                           + rofi_theme("Describe a file: pdfs from last week, photos in Pictures…", lines=0),
                            input="", capture_output=True, text=True)
     else:
         r = subprocess.run(["zenity", "--entry", "--title=Orchard Find", "--text=Describe the file you want:"],

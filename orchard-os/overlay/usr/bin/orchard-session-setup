@@ -48,6 +48,16 @@ if [[ "$(cat "$state/setup-version" 2>/dev/null)" != "$VERSION" ]]; then
     # Window tiling: drag a window to a screen edge to snap it, or use
     # Super+arrows (halves) and Super+Alt+arrows (quarters).
     xfconf-query -c xfwm4 -p /general/tile_on_move --create -t bool -s true
+    # Keep full-screen windows composited: Launchpad is a see-through full-screen
+    # window and drew solid black when xfwm4 unredirected it.
+    xfconf-query -c xfwm4 -p /general/unredirect_overlays --create -t bool -s false
+    # New windows open in the middle of the screen (as on macOS and Zorin OS 18),
+    # not wherever there is room.
+    xfconf-query -c xfwm4 -p /general/placement_mode --create -t string -s center
+    xfconf-query -c xfwm4 -p /general/placement_ratio --create -t int -s 100
+    # System Settings opened too small to show its last row of panels.
+    xfconf-query -c xfce4-settings-manager -p /last/window-width --create -t int -s 820
+    xfconf-query -c xfce4-settings-manager -p /last/window-height --create -t int -s 640
     xfconf-query -c xfwm4 -p /general/snap_to_border --create -t bool -s true
     w() { xfconf-query -c xfce4-keyboard-shortcuts -p "/xfwm4/custom/$1" --create -t string -s "$2"; }
     w '<Super>Left' tile_left_key
