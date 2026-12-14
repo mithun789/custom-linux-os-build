@@ -220,7 +220,12 @@ class DesktopFiles(unittest.TestCase):
 
     def test_appearance_restarts_only_a_running_panel(self):
         app = (OVERLAY / "usr" / "bin" / "orchard-appearance").read_text()
-        self.assertIn("if panel_up; then (xfce4-panel -r", app)
+        self.assertIn("org.xfce.Panel.Terminate boolean:true", app)
+        # "xfce4-panel -r" pops up an error box when it races another restart.
+        for script in (p for p in (OVERLAY / "usr" / "bin").iterdir() if p.is_file()):
+            code = "\n".join(l for l in script.read_text(errors="ignore").splitlines()
+                            if not l.strip().startswith("#"))
+            self.assertNotIn("xfce4-panel -r", code, script.name)
         self.assertIn("NameHasOwner string:org.xfce.Panel", app)
         setup = (OVERLAY / "usr" / "bin" / "orchard-session-setup").read_text()
         self.assertIn("pgrep -x xfce4-panel >/dev/null || setsid xfce4-panel", setup)

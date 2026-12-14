@@ -78,13 +78,18 @@ else
 fi
 # Reload the menu bar for the new styles, but only once it is running and on
 # D-Bus. A menu bar still starting up reads the new styles by itself, and
-# "xfce4-panel -r" sent before then fails and can leave no menu bar at all.
+# a restart sent before then fails and can leave no menu bar at all.
 panel_up() {
     pgrep -x xfce4-panel >/dev/null &&
     dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
         org.freedesktop.DBus.NameHasOwner string:org.xfce.Panel 2>/dev/null | grep -q 'boolean true'
 }
-if panel_up; then (xfce4-panel -r >/dev/null 2>&1 &); fi
+# Ask it over D-Bus to restart itself. Unlike "xfce4-panel -r" this shows no
+# "Failed to restart the panel" box when a restart is already under way.
+if panel_up; then
+    dbus-send --session --type=method_call --dest=org.xfce.Panel /org/xfce/Panel \
+        org.xfce.Panel.Terminate boolean:true >/dev/null 2>&1 || true
+fi
 
 # libadwaita / GTK4 apps read ~/.config/gtk-4.0.
 g4="$HOME/.config/gtk-4.0"
