@@ -131,6 +131,8 @@ Current directory: {cwd}. User: {user}. Date: {date}.{memory}"""
 
 PLAN_NOTE = ("\n\n(Plan mode: investigate with read-only tools only. Then reply with a short numbered plan "
              "of the changes you would make and why. Do not change anything yet.)")
+EMPTY_PROMPT = ("Your last reply had no answer: it was cut off while thinking. Think briefly. Use a tool now, "
+                "or give your answer.")
 VERIFY_PROMPT = ("Before you finish: check with tools that every part of the request is really done "
                  "(for example read back files you wrote, check command results). Fix anything missing. "
                  "Then give your final answer.")
@@ -1337,6 +1339,7 @@ def agent_turn(client, tools, messages, use_tools, max_steps=30, quiet=False, st
     verified = False
     checking = False   # the self-check round: its answer is shown only if it adds something
     last_answer = ""
+    empty_nudges = 0
     seen = {}
     for _ in range(max_steps):
         spinner = None if quiet else Spinner("Checking the work" if checking else "Thinking").start()
@@ -1398,6 +1401,12 @@ def agent_turn(client, tools, messages, use_tools, max_steps=30, quiet=False, st
                 result.pop("_diff", None)
                 messages.append({"role": "tool", "tool_call_id": call.get("id", name),
                                  "name": name, "content": json.dumps(result, ensure_ascii=False)[:24000]})
+            continue
+        if not strip_think(content).strip() and empty_nudges < 2:
+            # Small thinking models (qwen3) can spend the whole reply thinking and say nothing.
+            empty_nudges += 1
+            log_event("retry", reason="empty answer")
+            messages.append({"role": "user", "content": EMPTY_PROMPT})
             continue
         if not use_tools[0]:
             m = FENCE.search(content)

@@ -166,6 +166,34 @@ class StreamTimeout(unittest.TestCase):
             tmp.cleanup()
 
 
+class FakeClient:
+    """Returns scripted replies and records what it was sent."""
+
+    def __init__(self, replies):
+        self.replies, self.sent = list(replies), []
+
+    def chat(self, messages, tools=None, on_text=None):
+        self.sent.append([dict(m) for m in messages])
+        return {"role": "assistant", **self.replies.pop(0)}
+
+
+class Loop(TempHome):
+    def test_empty_thinking_reply_is_retried(self):
+        client = FakeClient([{"content": "<think>" + "hmm " * 50}, {"content": "<think>ok</think>Linux"}])
+        msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "q"}]
+        ans = oa.agent_turn(client, oa.Tools("ask", approver()), msgs, [True], quiet=True, stream=False)
+        self.assertEqual(ans, "Linux")
+        self.assertEqual(client.sent[1][-1]["content"], oa.EMPTY_PROMPT)
+
+    def test_check_round_does_not_repeat_answer(self):
+        call = {"tool_calls": [{"id": "1", "function": {"name": "list_dir", "arguments": "{}"}}], "content": ""}
+        client = FakeClient([call, {"content": "Here are the files in this folder, all fine."}, {"content": "Done."}])
+        msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "list"}]
+        ans = oa.agent_turn(client, oa.Tools("ask", approver()), msgs, [True], quiet=True, stream=False)
+        self.assertEqual(ans, "Here are the files in this folder, all fine.")
+        self.assertEqual(client.sent[2][-1]["content"], oa.VERIFY_PROMPT)
+
+
 class Think(unittest.TestCase):
     def test_hidden_across_chunks(self):
         f = oa.ThinkFilter()
