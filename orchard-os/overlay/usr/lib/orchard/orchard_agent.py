@@ -129,6 +129,17 @@ Orchard OS tools:
 - orchard-restore create makes a restore point; orchard-ai manages local AI models; orchard-drivers installs graphics drivers.
 Current directory: {cwd}. User: {user}. Date: {date}.{memory}"""
 
+SMALL_PROMPT = """You are Orchard Agent, the assistant built into Orchard OS (Ubuntu 24.04, XFCE, apt, systemd).
+You act on the user's computer only through tools. Rules:
+- Run a command instead of guessing. Call one tool at a time and wait for its result.
+- write_file writes text exactly as given; it does not run commands. Run the command first, then write its output.
+- Check your work before you say it is done. Keep answers short.
+- os_health checks the system. os_updates shows the update plan. To install updates run `sudo orchard-autopilot apply --yes`; never run apt upgrade yourself.
+Current directory: {cwd}. User: {user}. Date: {date}.{memory}"""
+SMALL_MODEL = re.compile(r"(^|[:\-_/])(0\.\d+|1(\.\d+)?|2)b\b")
+SMALL_TOOLS = {"run_command", "read_file", "write_file", "edit_file", "list_dir", "system_status",
+               "os_health", "os_updates"}
+
 PLAN_NOTE = ("\n\n(Plan mode: investigate with read-only tools only. Then reply with a short numbered plan "
              "of the changes you would make and why. Do not change anything yet.)")
 EMPTY_PROMPT = ("Your last reply had no answer: it was cut off while thinking. Think briefly. Use a tool now, "
@@ -265,6 +276,7 @@ class Client:
         self.model = model or p["default_model"]
         self.key = os.environ.get(p["key_env"]) if p["key_env"] else None
         self.stream_ok = True
+        self.small = None   # None: decide from the model's name
         self.usage = {"prompt": 0, "completion": 0, "requests": 0, "estimated": False}
         if not self.base_url:
             raise ApiError("custom provider needs a base URL: orchard-agent config custom_base_url URL")
@@ -288,6 +300,13 @@ class Client:
             self.usage["prompt"] += sum(len(json.dumps(m)) for m in messages) // 4
             self.usage["completion"] += len(json.dumps(reply)) // 4
 
+    @property
+    def is_small(self):
+        """Models of about 2B parameters or less get a shorter prompt and fewer tools."""
+        if self.small is not None:
+            return self.small
+        return bool(SMALL_MODEL.search(self.model.lower()))
+
     def chat(self, messages, tools=None, on_text=None):
         """Send the conversation and return the assistant message (dict).
 
@@ -295,7 +314,7 @@ class Client:
         # max_tokens stops runaway generation on small local models.
         body = {"model": self.model, "messages": messages, "temperature": 0.2, "max_tokens": 4096}
         if tools:
-            body["tools"] = tools
+            body["tools"] = [t for t in tools if t["function"]["name"] in SMALL_TOOLS] if self.is_small else tools
         stream = bool(on_text) and self.stream_ok
         if stream:
             body["stream"] = True
@@ -604,8 +623,8 @@ def add_memory(note, path=None):
     return path
 
 
-def system_prompt(cwd):
-    return SYSTEM_PROMPT.format(cwd=cwd, user=os.environ.get("USER", "user"),
+def system_prompt(cwd, small=False):
+    return (SMALL_PROMPT if small else SYSTEM_PROMPT).format(cwd=cwd, user=os.environ.get("USER", "user"),
                                 date=dt.date.today().isoformat(), memory=memory_text(cwd))
 
 
@@ -1585,7 +1604,9 @@ def slash(cmd, arg, client, tools, session, messages, use_tools, cfg):
     elif cmd == "/model":
         if arg:
             client.model = arg
-        print(f"model: {client.provider} · {client.model}")
+            messages[0]["content"] = system_prompt(session.cwd, client.is_small)
+        print(f"model: {client.provider} · {client.model}" + (" (small model: shorter prompt, core tools)"
+                                                              if client.is_small else ""))
     elif cmd == "/todos":
         if tools.todos:
             show_todos(tools.todos)
@@ -1613,13 +1634,13 @@ def slash(cmd, arg, client, tools, session, messages, use_tools, cfg):
                 print(textwrap.indent(f.read_text().strip() or "(empty)", "  "))
         if not USER_MEMORY.exists() and not proj:
             print("No memory yet. Start a line with # to save a note, or use /init in a project.")
-        messages[0]["content"] = system_prompt(session.cwd)
+        messages[0]["content"] = system_prompt(session.cwd, client.is_small)
     elif cmd == "/init":
         prompt_turn("Look at the project in the current directory with read-only tools (layout, build and test "
                     "commands, conventions). Then write a short ORCHARD.md in the current directory that will "
                     "help you work on this project in future sessions.", client, tools, session, messages,
                     use_tools, cfg)
-        messages[0]["content"] = system_prompt(session.cwd)
+        messages[0]["content"] = system_prompt(session.cwd, client.is_small)
     elif cmd == "/lessons":
         lessons = load_lessons()
         if arg == "clear":
@@ -1673,7 +1694,7 @@ def slash(cmd, arg, client, tools, session, messages, use_tools, cfg):
             old = Session.load(sessions[int(pick) - 1]["id"])
             session.__init__(old.id, old.cwd)
             session.title, session.turn = old.title, old.turn
-            messages[:] = [{"role": "system", "content": system_prompt(old.cwd)}] + old.messages[1:]
+            messages[:] = [{"role": "system", "content": system_prompt(old.cwd, client.is_small)}] + old.messages[1:]
             session.messages = messages
             print(f"Resumed: {old.title or old.id}")
     elif cmd == "/usage":
@@ -1715,7 +1736,7 @@ def interactive(client, tools, session, messages, use_tools, cfg):
                 continue
             if line.startswith("#") and not line.startswith("#!"):
                 path = add_memory(line.lstrip("#").strip())
-                messages[0]["content"] = system_prompt(session.cwd)
+                messages[0]["content"] = system_prompt(session.cwd, client.is_small)
                 print(c("2", f"Noted in {path}"))
                 continue
             prompt_turn(line, client, tools, session, messages, use_tools, cfg)
@@ -1794,7 +1815,7 @@ def main(argv=None):
         return 0
     if words and words[0] == "config" and len(words) == 3:
         val = words[2]
-        if words[1] in ("learn", "stream"):
+        if words[1] in ("learn", "stream", "small"):
             val = val.lower() in ("1", "true", "yes", "on")
         elif words[1] == "compact_at":
             val = int(val)
@@ -1833,6 +1854,8 @@ def main(argv=None):
     except ApiError as e:
         print(c("31", f"orchard-agent: {e}"), file=sys.stderr)
         return 2
+    if isinstance(cfg.get("small"), bool):
+        client.small = cfg["small"]
     gui = args.gui or (not sys.stdin.isatty() and bool(os.environ.get("DISPLAY"))
                        and shutil.which("zenity") is not None)
     if gui:
@@ -1852,7 +1875,7 @@ def main(argv=None):
     elif args.cont:
         session = Session.latest(os.getcwd())
     session = session or Session()
-    messages = [{"role": "system", "content": system_prompt(session.cwd)}] + session.messages[1:]
+    messages = [{"role": "system", "content": system_prompt(session.cwd, client.is_small)}] + session.messages[1:]
     session.messages = messages
     tools = Tools(args.mode, approver, session, cfg)
     use_tools = [not args.no_tools]

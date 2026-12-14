@@ -194,6 +194,32 @@ class Loop(TempHome):
         self.assertEqual(client.sent[2][-1]["content"], oa.VERIFY_PROMPT)
 
 
+class SmallModels(unittest.TestCase):
+    def test_detect(self):
+        for name, small in [("qwen3:1.7b", True), ("llama3.2:1b", True), ("qwen2.5:0.5b", True),
+                            ("gemma2:2b", True), ("qwen3:4b", False), ("llama3.2:3b", False),
+                            ("qwen2.5-coder:7b", False), ("gpt-oss:20b", False), ("qwen3:14b", False)]:
+            self.assertEqual(oa.Client("ollama", name).is_small, small, name)
+
+    def test_small_model_gets_core_tools(self):
+        srv = HTTPServer(("127.0.0.1", 0), StreamModel)
+        srv.bodies, srv.mode = [], "text"
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            client = oa.Client("custom", "qwen3:1.7b", f"http://127.0.0.1:{srv.server_port}/v1")
+            client.chat([{"role": "user", "content": "x"}], tools=oa.TOOLS, on_text=lambda t: None)
+            names = {t["function"]["name"] for t in srv.bodies[0]["tools"]}
+            self.assertEqual(names, oa.SMALL_TOOLS)
+            client.small = False
+            client.chat([{"role": "user", "content": "x"}], tools=oa.TOOLS, on_text=lambda t: None)
+            self.assertEqual(len(srv.bodies[1]["tools"]), len(oa.TOOLS))
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertLess(len(oa.system_prompt("/tmp", True)), len(oa.system_prompt("/tmp")))
+        self.assertTrue(oa.SMALL_TOOLS <= {t["function"]["name"] for t in oa.TOOLS})
+
+
 class Think(unittest.TestCase):
     def test_hidden_across_chunks(self):
         f = oa.ThinkFilter()
