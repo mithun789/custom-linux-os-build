@@ -297,10 +297,13 @@ class Client:
         if stream:
             body["stream"] = True
         last = None
+        # A local model's first answer includes loading it from disk, so it gets longer.
+        local = self.provider == "ollama" or "127.0.0.1" in (self.base_url or "") or "localhost" in (self.base_url or "")
+        timeout = float(os.environ.get("ORCHARD_AGENT_TIMEOUT", "600" if local else "300"))
+        retried_plain = False
         for attempt in range(4):
             try:
-                with urllib.request.urlopen(self._request(body),
-                                            timeout=float(os.environ.get("ORCHARD_AGENT_TIMEOUT", "300"))) as r:
+                with urllib.request.urlopen(self._request(body), timeout=timeout) as r:
                     if stream and "event-stream" in (r.headers.get("Content-Type") or ""):
                         msg, usage = read_stream(r, on_text)
                     else:
@@ -328,6 +331,13 @@ class Client:
                     continue
                 raise last
             except (TimeoutError, ConnectionError) as e:
+                if stream and isinstance(e, TimeoutError) and not retried_plain:
+                    # Some servers hold back a streamed reply that may be a tool call until the
+                    # model stops. Ask once more for the whole reply in one piece.
+                    retried_plain, stream = True, False
+                    body.pop("stream", None)
+                    log_event("retry", reason="stream timed out", provider=self.provider, model=self.model)
+                    continue
                 last = ApiError(f"{self.provider} did not answer in time ({type(e).__name__}). "
                                 "The model may be too large for this computer; try a smaller one.")
                 if self.provider == "ollama":

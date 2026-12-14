@@ -9,7 +9,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 LIB = Path(__file__).resolve().parent.parent / "overlay" / "usr" / "lib" / "orchard"
@@ -115,6 +115,55 @@ class Streaming(unittest.TestCase):
         msg, usage = oa.read_stream(lines, lambda t: None)
         self.assertEqual(msg, {"role": "assistant", "content": "ab"})
         self.assertIsNone(usage)
+
+
+class SlowStream(BaseHTTPRequestHandler):
+    """Never sends anything for a streamed request; answers plain requests at once."""
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.bodies.append(body)
+        if body.get("stream"):
+            self.server.release.wait(10)
+            return
+        data = json.dumps({"choices": [{"message": {"role": "assistant", "content": "plain answer"}}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+class StreamTimeout(unittest.TestCase):
+    def test_falls_back_to_one_piece(self):
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), SlowStream)
+        srv.bodies, srv.release = [], threading.Event()
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        saved = oa.os.environ.get("ORCHARD_AGENT_TIMEOUT")
+        saved_log = oa.LOG_DIR, oa.LOG_FILE
+        tmp = tempfile.TemporaryDirectory()
+        oa.LOG_DIR = Path(tmp.name)
+        oa.LOG_FILE = oa.LOG_DIR / "agent.log"
+        oa.os.environ["ORCHARD_AGENT_TIMEOUT"] = "1"
+        try:
+            client = oa.Client("custom", "t", f"http://127.0.0.1:{srv.server_port}/v1")
+            msg = client.chat([{"role": "user", "content": "x"}], on_text=lambda t: None)
+            self.assertEqual(msg["content"], "plain answer")
+            self.assertEqual([b.get("stream", False) for b in srv.bodies], [True, False])
+        finally:
+            srv.release.set()
+            if saved is None:
+                oa.os.environ.pop("ORCHARD_AGENT_TIMEOUT", None)
+            else:
+                oa.os.environ["ORCHARD_AGENT_TIMEOUT"] = saved
+            oa.LOG_DIR, oa.LOG_FILE = saved_log
+            srv.shutdown()
+            srv.server_close()
+            tmp.cleanup()
 
 
 class Think(unittest.TestCase):
