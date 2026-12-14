@@ -455,22 +455,23 @@ def test_gui_install(iso, work, out):
         vm.kill()
 
 # Windows shown in the UI tour: (screenshot name, command, process to stop afterwards).
+# pkill -f patterns use [x]yz so they don't match (and kill) the shell running them.
 UI_TOUR = [
-    ("welcome", "orchard-welcome --tour", "pkill -f orchard-welcome"),
-    ("welcome-look", "orchard-welcome --page look", "pkill -f orchard-welcome"),
-    ("welcome-keys", "orchard-welcome --page keys", "pkill -f orchard-welcome"),
-    ("welcome-tools", "orchard-welcome --page tools", "pkill -f orchard-welcome"),
-    ("control-centre", "orchard-control", "pkill -f orchard_control.py"),
-    ("shortcuts", "orchard-shortcuts", "pkill -f orchard_shortcuts.py"),
+    ("welcome", "orchard-welcome --tour", "pkill -f '[o]rchard-welcome'"),
+    ("welcome-look", "orchard-welcome --page look", "pkill -f '[o]rchard-welcome'"),
+    ("welcome-keys", "orchard-welcome --page keys", "pkill -f '[o]rchard-welcome'"),
+    ("welcome-tools", "orchard-welcome --page tools", "pkill -f '[o]rchard-welcome'"),
+    ("control-centre", "orchard-control", "pkill -f '[o]rchard_control.py'"),
+    ("shortcuts", "orchard-shortcuts", "pkill -f '[o]rchard_shortcuts.py'"),
     ("whisker-menu", "xfce4-popup-whiskermenu", "xdotool key Escape"),
     ("launchpad", "orchard-launchpad", "pkill -x rofi"),
     ("spotlight", "orchard-spotlight", "pkill -x rofi"),
     ("files", "thunar ~", "thunar -q; pkill -xi thunar"),
-    ("settings", "xfce4-settings-manager", "pkill -f xfce4-settings-manager"),
-    ("find-files", "orchard-find --gui", "pkill -f orchard_find.py; pkill -x rofi; pkill -x zenity"),
-    ("doctor", "orchard-doctor --gui", "pkill -f orchard_doctor.py; pkill -x zenity"),
-    ("updates", "orchard-autopilot gui", "pkill -f 'orchard-autopilot gui'; pkill -f orchard_autopilot; sleep 1; pkill -x zenity"),
-    ("agent", "xfce4-terminal -T 'Orchard Agent' -x orchard-agent", "pkill -f 'Orchard Agent'"),
+    ("settings", "xfce4-settings-manager", "pkill -f '[x]fce4-settings-manager'"),
+    ("find-files", "orchard-find --gui", "pkill -x rofi; pkill -f '[o]rchard_find.py'; pkill -x zenity"),
+    ("doctor", "orchard-doctor --gui", "pkill -f '[o]rchard_doctor.py'; pkill -x zenity"),
+    ("updates", "orchard-autopilot gui", "pkill -f '[o]rchard-autopilot gui'; pkill -f '[o]rchard_autopilot'; sleep 1; pkill -x zenity"),
+    ("agent", "xfce4-terminal -T 'Orchard Agent' -x orchard-agent", "pkill -f '[O]rchard Agent'"),
     ("notification", "notify-send -i orchard-logo 'Updates ready' '3 updates can be installed safely.'", "true"),
 ]
 CLOSE_ALL = ("for w in $(wmctrl -l | grep -vE 'xfce4-panel|Desktop|plank|xfdesktop' | cut -d' ' -f1); "
@@ -496,6 +497,7 @@ def test_ui_tour(iso, work, out):
             time.sleep(10)
         time.sleep(30 * SLOW)
         vm.screenshot(out / "ui-first-login.png")
+        record("ui-menu-bar-at-login", vm.run("pgrep -x xfce4-panel") == 0, "xfce4-panel still running after login")
         # Is the desktop composited? Without it, rounded corners and see-through
         # backgrounds draw black.
         composited = ("python3 -c 'import gi; gi.require_version(\"Gdk\", \"3.0\"); from gi.repository import Gdk; "
@@ -531,6 +533,8 @@ def test_ui_tour(iso, work, out):
             "ui-control-largetext": f"{env} orchard-control largetext on && {env} xfconf-query -c xsettings -p /Xft/DPI | grep -qx 120 && {env} orchard-control largetext off",
             "ui-shortcuts-list": f"{env} orchard-shortcuts --list | tee /dev/stderr | grep -q 'Control Centre'",
             "ui-no-desktop-trash": f"{env} xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/show-trash | grep -qx false",
+            # The menu bar is still there after the whole tour (a failed panel restart used to remove it).
+            "ui-menu-bar": "pgrep -x xfce4-panel",
             "ui-one-compositor": "! { pgrep -x picom && grep -q 'software=1' ~/.config/orchard/picom.log; }",
             "ui-windows-left-open": f"{env} wmctrl -l 2>/dev/null | grep -vE 'xfce4-panel|Desktop|plank|xfdesktop' | tee /dev/stderr | wc -l | grep -qx 0",
             # Every icon named by an Orchard launcher exists in the icon theme (run in a

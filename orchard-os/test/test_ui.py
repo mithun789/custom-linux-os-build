@@ -212,6 +212,17 @@ class DesktopFiles(unittest.TestCase):
         hook = (ROOT / "hooks" / "configure-chroot.sh").read_text()
         self.assertIn("rm -f /etc/xdg/autostart/picom.desktop", hook)
 
+    def test_compositor_never_restarts_the_panel(self):
+        # "xfce4-panel -r" at login, before the panel is on D-Bus, removed the menu bar.
+        comp = (OVERLAY / "usr" / "bin" / "orchard-compositor").read_text()
+        code = "\n".join(l for l in comp.splitlines() if not l.strip().startswith("#"))
+        self.assertNotIn("xfce4-panel -r", code)
+
+    def test_xfwm4_composites_from_the_start(self):
+        hook = (ROOT / "hooks" / "configure-chroot.sh").read_text()
+        self.assertIn('("/general/use_compositing", "bool", "true")', hook)
+        self.assertIn('("/general/unredirect_overlays", "bool", "false")', hook)
+
     def test_installer_sidebar_is_light(self):
         brand = next((OVERLAY / "etc" / "calamares" / "branding").glob("*/branding.desc")).read_text()
         self.assertIn('SidebarBackground:        "#EDEFF3"', brand)

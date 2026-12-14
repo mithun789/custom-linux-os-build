@@ -95,8 +95,12 @@ setprops("xfwm4", [
     ("/general/button_layout", "string", "CHM|"),
     ("/general/title_alignment", "string", "center"),
     ("/general/title_font", "string", "Inter Semi-Bold 10"),
-    # picom (orchard-compositor) provides blur; xfwm4 compositing is the fallback.
-    ("/general/use_compositing", "bool", "false"),
+    # xfwm4 composites from the first frame, so the menu bar, its popups and the
+    # Welcome window are made with see-through corners. orchard-compositor hands
+    # over to picom (blur) where real OpenGL is available.
+    ("/general/use_compositing", "bool", "true"),
+    # Full-screen see-through windows (Launchpad) stay composited instead of black.
+    ("/general/unredirect_overlays", "bool", "false"),
     ("/general/show_dock_shadow", "bool", "false"),
     ("/general/show_frame_shadow", "bool", "true"),
     ("/general/show_popup_shadow", "bool", "true"),
@@ -173,7 +177,7 @@ mkdir -p /usr/local/share/applications
 for f in xfce4-taskmanager org.gnome.SystemMonitor gnome-system-monitor-kde xfce4-about \
          org.xfce.ristretto org.xfce.mousepad xfce4-web-browser xfce4-mail-reader galculator \
          xfce4-file-manager xfce4-terminal-emulator debian-xterm debian-uxterm calamares \
-         xfce-settings-manager; do
+         xfce-settings-manager picom; do
     src=/usr/share/applications/$f.desktop
     [[ -f $src ]] || continue
     { grep -v '^NoDisplay=' "$src"; } > "/usr/local/share/applications/$f.desktop"
