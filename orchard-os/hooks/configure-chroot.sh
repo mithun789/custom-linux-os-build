@@ -181,6 +181,12 @@ for f in xfce4-taskmanager org.gnome.SystemMonitor gnome-system-monitor-kde xfce
 done
 update-desktop-database /usr/local/share/applications 2>/dev/null || true
 
+# The picom package starts its own picom at login with its stock settings. That
+# copy blocked xfwm4's compositor on machines without 3D acceleration (VMs), so
+# menus and Spotlight drew black corners and Launchpad was solid black.
+# orchard-compositor decides which compositor runs.
+rm -f /etc/xdg/autostart/picom.desktop
+
 # ---- Services ---------------------------------------------------------------
 systemctl set-default graphical.target
 systemctl enable NetworkManager lightdm 2>/dev/null || true

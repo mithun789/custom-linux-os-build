@@ -473,6 +473,8 @@ UI_TOUR = [
     ("agent", "xfce4-terminal -T 'Orchard Agent' -x orchard-agent", "pkill -f 'Orchard Agent'"),
     ("notification", "notify-send -i orchard-logo 'Updates ready' '3 updates can be installed safely.'", "true"),
 ]
+CLOSE_ALL = ("for w in $(wmctrl -l | grep -vE 'xfce4-panel|Desktop|plank|xfdesktop' | cut -d' ' -f1); "
+             "do wmctrl -ic $w; done")
 SLOW_WINDOWS = {"updates": 25, "doctor": 25, "find-files": 15, "agent": 20, "notification": 3}
 # The full tour runs at the most common laptop size; the others show the desktop and a few windows.
 UI_SIZES = [("1280x800", None),
@@ -519,6 +521,8 @@ def test_ui_tour(iso, work, out):
                     time.sleep(SLOW_WINDOWS.get(name, 10) * SLOW)
                     vm.screenshot(out / f"ui-{tag}-{name}.png")
                     vm.run(f"{env} sh -c {shlex.quote(stop)} >/dev/null 2>&1; true")
+                    # Close whatever the step left open (dialogs that outlive their tool).
+                    vm.run(f"{env} sh -c {shlex.quote(CLOSE_ALL)} >/dev/null 2>&1; true")
                     time.sleep(3)
         # Things a person meets that a screenshot can't show.
         checks = {
@@ -527,6 +531,7 @@ def test_ui_tour(iso, work, out):
             "ui-control-largetext": f"{env} orchard-control largetext on && {env} xfconf-query -c xsettings -p /Xft/DPI | grep -qx 120 && {env} orchard-control largetext off",
             "ui-shortcuts-list": f"{env} orchard-shortcuts --list | tee /dev/stderr | grep -q 'Control Centre'",
             "ui-no-desktop-trash": f"{env} xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/show-trash | grep -qx false",
+            "ui-one-compositor": "! { pgrep -x picom && grep -q 'software=1' ~/.config/orchard/picom.log; }",
             "ui-windows-left-open": f"{env} wmctrl -l 2>/dev/null | grep -vE 'xfce4-panel|Desktop|plank|xfdesktop' | tee /dev/stderr | wc -l | grep -qx 0",
             # Every icon named by an Orchard launcher exists in the icon theme (run in a
             # child shell: an "exit" here would end the serial login).

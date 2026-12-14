@@ -208,6 +208,10 @@ class DesktopFiles(unittest.TestCase):
         self.assertIn("Describe a file", find)
         self.assertNotIn('"-lines"', find)   # removed in rofi 1.7
 
+    def test_stock_picom_autostart_removed(self):
+        hook = (ROOT / "hooks" / "configure-chroot.sh").read_text()
+        self.assertIn("rm -f /etc/xdg/autostart/picom.desktop", hook)
+
     def test_installer_sidebar_is_light(self):
         brand = next((OVERLAY / "etc" / "calamares" / "branding").glob("*/branding.desc")).read_text()
         self.assertIn('SidebarBackground:        "#EDEFF3"', brand)
