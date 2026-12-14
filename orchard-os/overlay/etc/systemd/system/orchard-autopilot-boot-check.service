@@ -1,0 +1,8 @@
+[Unit]
+Description=Orchard Autopilot: check the system after an update and restart
+After=graphical.target network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/orchard-autopilot boot-check
+SuccessExitStatus=1

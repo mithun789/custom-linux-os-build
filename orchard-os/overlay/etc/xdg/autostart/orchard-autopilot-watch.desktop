@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Orchard Autopilot notifications
+Exec=orchard-autopilot watch
+OnlyShowIn=XFCE;
+NoDisplay=true

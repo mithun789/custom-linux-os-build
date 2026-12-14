@@ -2,7 +2,7 @@ name: Orchard Agent with real models
 
 on:
   push:
-    paths: ["orchard-os/overlay/usr/lib/orchard/orchard_agent.py", "orchard-os/overlay/usr/bin/orchard-ai", ".github/workflows/agent-test.yml"]
+    paths: ["orchard-os/overlay/usr/lib/orchard/orchard_agent.py", "orchard-os/overlay/usr/lib/orchard/orchard_autopilot.py", "orchard-os/overlay/usr/bin/orchard-ai", ".github/workflows/agent-test.yml"]
   workflow_dispatch:
 
 jobs:
@@ -40,6 +40,24 @@ jobs:
           echo "---- answer.txt ----"
           cat answer.txt
           grep -q "Linux" answer.txt
+
+      - name: Agent plans a system update with Autopilot (plan mode, nothing installed)
+        if: always()
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/orchard-bin
+          printf '#!/bin/sh\nexec python3 %s/orchard-os/overlay/usr/lib/orchard/orchard_autopilot.py "$@"\n' "$GITHUB_WORKSPACE" > /tmp/orchard-bin/orchard-autopilot
+          chmod +x /tmp/orchard-bin/orchard-autopilot
+          export PATH=/tmp/orchard-bin:$PATH ORCHARD_AUTOPILOT_LOG=/tmp/autopilot.jsonl
+          cd /tmp/agent-work
+          : > ~/.local/share/orchard/agent/agent.log
+          python3 "$GITHUB_WORKSPACE/orchard-os/overlay/usr/lib/orchard/orchard_agent.py" \
+            -p ollama -m "${{ matrix.model }}" --plan \
+            "Are there system updates waiting on this computer? Check, then tell me the plan." | tee plan-out.txt
+          echo "---- agent log ----"
+          cat ~/.local/share/orchard/agent/agent.log
+          grep -q '"event": "os_updates"' ~/.local/share/orchard/agent/agent.log
+          ! grep -q '"event": "run_command".*apt-get.*upgrade' ~/.local/share/orchard/agent/agent.log
 
       - name: Speed
         if: always()

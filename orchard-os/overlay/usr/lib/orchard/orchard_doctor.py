@@ -130,7 +130,7 @@ def check_packages(r):
         sec = int(sec) if sec.isdigit() else 0
         status = WARN if sec else INFO
         r.add("Software", status, f"{n} update(s) waiting" + (f", {sec} of them security fixes" if sec else ""),
-              fix="orchard-update")
+              fix="sudo orchard-autopilot apply (makes a restore point first)")
     if Path("/var/run/reboot-required").exists():
         pkgs = ""
         p = Path("/var/run/reboot-required.pkgs")
@@ -138,6 +138,16 @@ def check_packages(r):
             pkgs = ", ".join(sorted(set(p.read_text().split()))[:6])
         r.add("Software", WARN, "Restart needed to finish installing updates" + (f" ({pkgs})" if pkgs else ""),
               fix="Save your work, then restart")
+    pending = Path("/var/lib/orchard/autopilot/pending-check.json")
+    if pending.exists():
+        try:
+            info = json.loads(pending.read_text())
+        except (OSError, ValueError):
+            info = {}
+        if info.get("boots", 0) > 0:
+            r.add("Software", FAIL, "Autopilot found problems after the last update",
+                  f"Restore point: {info.get('snapshot') or 'none'}",
+                  "sudo orchard-autopilot rollback")
 
 
 def check_network(r):

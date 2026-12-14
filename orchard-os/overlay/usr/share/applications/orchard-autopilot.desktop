@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Software Updates
+GenericName=Orchard Autopilot
+Comment=Review and install updates safely, with a restore point first
+Exec=orchard-autopilot gui
+Icon=system-software-update
+Categories=System;Settings;
+Keywords=update;upgrade;autopilot;rollback;
