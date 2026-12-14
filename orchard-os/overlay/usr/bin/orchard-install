@@ -195,7 +195,10 @@ mkswap "$TARGET/swapfile" >/dev/null
 step "Removing live-session packages"
 in_target apt-get -y -q purge casper calamares >/dev/null 2>&1 || true
 rm -f "$TARGET/usr/share/applications/orchard-install.desktop"
-find "$TARGET/etc/skel" "$TARGET/home" -name 'orchard-install.dockitem' -delete 2>/dev/null || true
+# The dock item is 00-install.dockitem (the old name pattern never matched it).
+find "$TARGET/etc/skel" "$TARGET/home" -name '*install.dockitem' -delete 2>/dev/null || true
+sed -i "s/'00-install.dockitem', //" "$TARGET/etc/dconf/db/local.d/00-orchard" 2>/dev/null || true
+in_target dconf update >/dev/null 2>&1 || true
 
 if [[ $SERIAL -eq 1 ]]; then
     sed -i 's/^GRUB_CMDLINE_LINUX=.*/GRUB_CMDLINE_LINUX="console=tty0 console=ttyS0,115200n8"/' "$TARGET/etc/default/grub"

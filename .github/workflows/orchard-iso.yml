@@ -45,6 +45,8 @@ jobs:
         run: python3 -m py_compile orchard-os/overlay/usr/lib/orchard/*.py orchard-os/test/*.py
       - name: orchard-find and orchard-doctor tests
         run: python3 orchard-os/test/test_tools.py
+      - name: Control Centre, shortcuts sheet and desktop layout tests
+        run: python3 orchard-os/test/test_ui.py
       - name: Orchard Agent and Autopilot tests
         run: python3 orchard-os/test/test_agent.py
       - name: Orchard Agent end to end with a scripted model

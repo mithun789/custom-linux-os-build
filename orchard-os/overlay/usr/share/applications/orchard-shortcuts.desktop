@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Keyboard Shortcuts
+Comment=See every keyboard shortcut (Super+/)
+Exec=orchard-shortcuts
+Icon=input-keyboard
+Categories=Settings;
+Keywords=keys;hotkeys;shortcuts;keyboard;

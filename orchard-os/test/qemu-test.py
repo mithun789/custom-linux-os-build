@@ -456,21 +456,28 @@ def test_gui_install(iso, work, out):
 
 # Windows shown in the UI tour: (screenshot name, command, process to stop afterwards).
 UI_TOUR = [
-    ("welcome", "orchard-welcome", "pkill -f orchard-welcome"),
+    ("welcome", "orchard-welcome --tour", "pkill -f orchard-welcome"),
+    ("welcome-look", "orchard-welcome --page look", "pkill -f orchard-welcome"),
+    ("welcome-keys", "orchard-welcome --page keys", "pkill -f orchard-welcome"),
+    ("welcome-tools", "orchard-welcome --page tools", "pkill -f orchard-welcome"),
+    ("control-centre", "orchard-control", "pkill -f orchard_control.py"),
+    ("shortcuts", "orchard-shortcuts", "pkill -f orchard_shortcuts.py"),
     ("whisker-menu", "xfce4-popup-whiskermenu", "xdotool key Escape"),
     ("launchpad", "orchard-launchpad", "pkill -x rofi"),
     ("spotlight", "orchard-spotlight", "pkill -x rofi"),
-    ("files", "thunar ~", "pkill -x thunar"),
+    ("files", "thunar ~", "thunar -q; pkill -xi thunar"),
     ("settings", "xfce4-settings-manager", "pkill -f xfce4-settings-manager"),
-    ("find-files", "orchard-find --gui", "pkill -f 'orchard_find.py --gui'"),
-    ("doctor", "orchard-doctor --gui", "pkill -f 'orchard_doctor.py --gui'"),
-    ("updates", "orchard-autopilot gui", "pkill -f 'orchard-autopilot gui'; pkill -x zenity"),
+    ("find-files", "orchard-find --gui", "pkill -f orchard_find.py; pkill -x rofi; pkill -x zenity"),
+    ("doctor", "orchard-doctor --gui", "pkill -f orchard_doctor.py; pkill -x zenity"),
+    ("updates", "orchard-autopilot gui", "pkill -f 'orchard-autopilot gui'; pkill -f orchard_autopilot; sleep 1; pkill -x zenity"),
     ("agent", "xfce4-terminal -T 'Orchard Agent' -x orchard-agent", "pkill -f 'Orchard Agent'"),
     ("notification", "notify-send -i orchard-logo 'Updates ready' '3 updates can be installed safely.'", "true"),
 ]
+SLOW_WINDOWS = {"updates": 25, "doctor": 25, "find-files": 15, "agent": 20, "notification": 3}
 # The full tour runs at the most common laptop size; the others show the desktop and a few windows.
-UI_SIZES = [("1280x800", None), ("1024x768", {"welcome", "launchpad", "settings", "updates"}),
-            ("1920x1080", {"welcome", "launchpad", "spotlight", "files"})]
+UI_SIZES = [("1280x800", None),
+            ("1024x768", {"welcome", "welcome-look", "welcome-tools", "control-centre", "launchpad", "settings", "updates"}),
+            ("1920x1080", {"welcome", "welcome-tools", "control-centre", "launchpad", "spotlight", "files"})]
 
 
 def test_ui_tour(iso, work, out):
@@ -487,6 +494,13 @@ def test_ui_tour(iso, work, out):
             time.sleep(10)
         time.sleep(30 * SLOW)
         vm.screenshot(out / "ui-first-login.png")
+        # Is the desktop composited? Without it, rounded corners and see-through
+        # backgrounds draw black.
+        composited = ("python3 -c 'import gi; gi.require_version(\"Gdk\", \"3.0\"); from gi.repository import Gdk; "
+                      "c = Gdk.Screen.get_default().is_composited(); print(\"composited:\", c); raise SystemExit(0 if c else 1)'")
+        vm.run(f"{env} xfconf-query -c xfwm4 -lv | grep -E 'compositing|unredirect|vblank'; cat ~/.config/orchard/picom.log; "
+               f"cat ~/.config/orchard/material; pgrep -a picom; grep -iE 'xfwm|composit|glx' ~/.xsession-errors | tail -20; true")
+        record("ui-composited", vm.run(f"{env} {composited}") == 0, "Gdk.Screen.is_composited()")
         vm.run(f"{env} xrandr -q | head -30; true")
         vm.run("pkill -f orchard-welcome; true")
         for size, only in UI_SIZES:
@@ -502,15 +516,26 @@ def test_ui_tour(iso, work, out):
                     if only and name not in only:
                         continue
                     vm.run(f"({env} {cmd} >/tmp/ui-{name}.log 2>&1 &)")
-                    time.sleep((25 if name in ("updates", "doctor", "find-files", "agent") else 10) * SLOW)
+                    time.sleep(SLOW_WINDOWS.get(name, 10) * SLOW)
                     vm.screenshot(out / f"ui-{tag}-{name}.png")
                     vm.run(f"{env} sh -c {shlex.quote(stop)} >/dev/null 2>&1; true")
                     time.sleep(3)
         # Things a person meets that a screenshot can't show.
         checks = {
+            "ui-control-status": f"{env} orchard-control status",
+            "ui-control-dnd": f"{env} orchard-control dnd on && {env} orchard-control status --json | grep -q '\"dnd\": true' && {env} orchard-control dnd off",
+            "ui-control-largetext": f"{env} orchard-control largetext on && {env} xfconf-query -c xsettings -p /Xft/DPI | grep -qx 120 && {env} orchard-control largetext off",
+            "ui-shortcuts-list": f"{env} orchard-shortcuts --list | tee /dev/stderr | grep -q 'Control Centre'",
+            "ui-no-desktop-trash": f"{env} xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/show-trash | grep -qx false",
             "ui-windows-left-open": f"{env} wmctrl -l 2>/dev/null | grep -vE 'xfce4-panel|Desktop|plank|xfdesktop' | tee /dev/stderr | wc -l | grep -qx 0",
-            "ui-icons-resolve": "for i in orchard-logo orchard-agent orchard-ai orchard-launchpad system-search; do "
-                                "ls /usr/share/icons/*/*/apps/$i.* /usr/share/icons/*/scalable/apps/$i.* /usr/share/pixmaps/$i.* 2>/dev/null | grep -q . || { echo missing $i; exit 1; }; done",
+            # Every icon named by an Orchard launcher exists in the icon theme (run in a
+            # child shell: an "exit" here would end the serial login).
+            "ui-icons-resolve": f"{env} python3 -c 'import gi, glob, configparser as cp; gi.require_version(\"Gtk\", \"3.0\"); "
+                                "from gi.repository import Gtk; t = Gtk.IconTheme.get_default(); "
+                                "icons = [c[\"Desktop Entry\"].get(\"Icon\") for f in glob.glob(\"/usr/share/applications/orchard-*.desktop\") "
+                                "for c in [cp.ConfigParser(interpolation=None)] if c.read(f)]; "
+                                "missing = [i for i in icons if i and not t.has_icon(i)]; "
+                                "print(\"missing icons:\", missing); raise SystemExit(1 if missing else 0)'",
         }
         for name, cmd in checks.items():
             record(name, vm.run(cmd) == 0)

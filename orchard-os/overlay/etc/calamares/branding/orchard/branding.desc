@@ -28,10 +28,12 @@ slideshow: "show.qml"
 slideshowAPI: 2
 
 style:
-   SidebarBackground:        "#0E1626"
-   SidebarText:              "#E8ECF2"
-   SidebarTextCurrent:       "#0E1626"
-   SidebarBackgroundCurrent: "#7EDC9B"
+   # Light sidebar that matches the rest of the window and the Light theme
+   # (it was dark navy next to a light page). The current step uses the Orchard green.
+   SidebarBackground:        "#EDEFF3"
+   SidebarText:              "#3A4352"
+   SidebarTextCurrent:       "#FFFFFF"
+   SidebarBackgroundCurrent: "#23874B"
 
 uploadServer:
     type: "none"

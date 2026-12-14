@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Orchard OS menu bar, laid out like macOS:
-     [pineapple menu] [App name + app menus] ...... [status] [Spotlight] [notifications] [clock] -->
+     [pineapple menu] [App name + app menus] ...... [status] [Spotlight] [Control Centre] [notifications] [clock] -->
 <channel name="xfce4-panel" version="1.0">
   <property name="configver" type="int" value="2"/>
   <property name="panels" type="array">
@@ -30,6 +30,7 @@
         <value type="int" value="5"/>
         <value type="int" value="6"/>
         <value type="int" value="7"/>
+        <value type="int" value="11"/>
         <value type="int" value="8"/>
         <value type="int" value="9"/>
         <value type="int" value="10"/>
@@ -80,6 +81,13 @@
     <property name="plugin-7" type="string" value="launcher">
       <property name="items" type="array">
         <value type="string" value="orchard-spotlight.desktop"/>
+      </property>
+      <property name="show-label" type="bool" value="false"/>
+    </property>
+    <!-- Control Centre: Wi-Fi, Bluetooth, dark mode, do not disturb, night light, sound. -->
+    <property name="plugin-11" type="string" value="launcher">
+      <property name="items" type="array">
+        <value type="string" value="orchard-control.desktop"/>
       </property>
       <property name="show-label" type="bool" value="false"/>
     </property>

@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Unit tests for the Orchard desktop tools that need no display:
+Control Centre (orchard-control), the shortcuts sheet (orchard-shortcuts)
+and the desktop files and panel layout that point at them.
+
+  python3 orchard-os/test/test_ui.py
+"""
+import configparser
+import os
+import sys
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+OVERLAY = ROOT / "overlay"
+sys.path.insert(0, str(OVERLAY / "usr" / "lib" / "orchard"))
+
+import orchard_control as oc  # noqa: E402
+import orchard_shortcuts as osc  # noqa: E402
+
+XFCONF = """\
+/commands/custom/<Primary><Alt>Delete   gnome-system-monitor
+/commands/custom/<Primary><Shift>3      xfce4-screenshooter -f
+/commands/custom/<Primary><Shift>4      xfce4-screenshooter -r
+/commands/custom/<Primary><Shift>Escape gnome-system-monitor
+/commands/custom/<Primary>space         orchard-spotlight
+/commands/custom/<Super>c               xfce4-terminal -T "Orchard Agent" -x orchard-agent
+/commands/custom/<Super>s               orchard-control
+/commands/custom/<Super>slash           orchard-shortcuts
+/commands/custom/<Super>space           orchard-spotlight
+/commands/custom/F4                     orchard-launchpad
+/commands/custom/<Super>z               my-own-script --flag
+/commands/custom/override               true
+/xfwm4/custom/<Super>Left               tile_left_key
+/xfwm4/custom/<Super><Alt>Left          tile_up_left_key
+/xfwm4/custom/<Alt>F7                   some_rare_key
+"""
+
+
+class Shortcuts(unittest.TestCase):
+    def setUp(self):
+        self.rows = osc.parse(XFCONF)
+        self.by_label = {label: (group, keys) for group, label, keys in self.rows}
+
+    def test_pretty_keys(self):
+        self.assertEqual(osc.pretty_key("<Primary><Shift>3"), "Ctrl + Shift + 3")
+        self.assertEqual(osc.pretty_key("<Super>space"), "Super + Space")
+        self.assertEqual(osc.pretty_key("<Super>slash"), "Super + /")
+        self.assertEqual(osc.pretty_key("F4"), "F4")
+        self.assertEqual(osc.pretty_key("<Super><Alt>Left"), "Super + Alt + ←")
+
+    def test_friendly_names_and_merged_keys(self):
+        group, keys = self.by_label["Spotlight: find apps, files and settings"]
+        self.assertEqual(group, "Search")
+        self.assertEqual(sorted(keys), ["Ctrl + Space", "Super + Space"])
+        self.assertEqual(len(self.by_label["Activity Monitor"][1]), 2)
+        self.assertIn("Control Centre: Wi-Fi, dark mode, do not disturb", self.by_label)
+        self.assertEqual(self.by_label["Orchard Agent in a terminal"][0], "Orchard AI")
+        self.assertEqual(self.by_label["Screenshot of an area"][1], ["Ctrl + Shift + 4"])
+
+    def test_windows_and_unknown(self):
+        self.assertEqual(self.by_label["Snap window to the left half"], ("Windows", ["Super + ←"]))
+        self.assertNotIn("some_rare_key", str(self.rows))      # unknown window actions left out
+        self.assertEqual(self.by_label["my-own-script --flag"][0], "Other")  # user's own commands kept
+        self.assertNotIn("true", self.by_label)                # the "override" flag is not a shortcut
+
+    def test_group_order(self):
+        groups = [g for g, _l, _k in self.rows]
+        order = [g for g in osc.GROUP_ORDER if g in groups]
+        self.assertEqual(sorted(groups, key=order.index), groups)
+
+
+class Control(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        self.patch = mock.patch.object(oc, "STATE", Path(self.home) / ".config" / "orchard")
+        self.patch.start()
+        oc.NIGHT = oc.STATE / "night-light"
+
+    def tearDown(self):
+        self.patch.stop()
+
+    def test_missing_tools_are_not_available(self):
+        with mock.patch.object(oc, "sh", return_value=(127, "")), \
+             mock.patch.object(oc.shutil, "which", return_value=None):
+            st = oc.status()
+        self.assertIsNone(st["wifi"])
+        self.assertIsNone(st["bluetooth"])
+        self.assertIsNone(st["dark"])
+        self.assertFalse(st["dnd"])
+        self.assertFalse(st["nightlight"])
+
+    def test_toggle_command(self):
+        calls = []
+
+        def fake(cmd, timeout=10):
+            calls.append(cmd)
+            if cmd[:3] == ["nmcli", "radio", "wifi"] and len(cmd) == 3:
+                return 0, "enabled"
+            return 0, ""
+        with mock.patch.object(oc, "sh", side_effect=fake):
+            self.assertEqual(oc.main(["wifi", "toggle"]), 0)
+        self.assertIn(["nmcli", "radio", "wifi", "off"], calls)
+
+    def test_unavailable_setting_fails_cleanly(self):
+        with mock.patch.object(oc, "sh", return_value=(127, "")):
+            self.assertEqual(oc.main(["wifi", "on"]), 1)
+        self.assertEqual(oc.main(["nonsense", "on"]), 2)
+
+    def test_night_light_remembers_and_restores(self):
+        calls = []
+
+        def fake(cmd, timeout=10):
+            calls.append(cmd)
+            if cmd == ["xrandr", "--query"]:
+                return 0, "Virtual-1 connected primary 1280x800+0+0\nVirtual-2 disconnected"
+            return 0, ""
+        with mock.patch.object(oc, "sh", side_effect=fake):
+            self.assertEqual(oc.main(["nightlight", "on"]), 0)
+            self.assertTrue(oc.nightlight_get())
+            self.assertIn(["xrandr", "--output", "Virtual-1", "--gamma", oc.NIGHT_GAMMA], calls)
+            calls.clear()
+            self.assertEqual(oc.main(["restore"]), 0)
+            self.assertIn(["xrandr", "--output", "Virtual-1", "--gamma", oc.NIGHT_GAMMA], calls)
+            self.assertEqual(oc.main(["nightlight", "off"]), 0)
+            self.assertFalse(oc.nightlight_get())
+            self.assertIn(["xrandr", "--output", "Virtual-1", "--gamma", "1:1:1"], calls)
+
+    def test_larger_text_uses_dpi(self):
+        calls = []
+
+        def fake(cmd, timeout=10):
+            calls.append(cmd)
+            if cmd[:5] == ["xfconf-query", "-c", "xsettings", "-p", "/Xft/DPI"] and len(cmd) == 5:
+                return 0, "96"
+            return 0, ""
+        with mock.patch.object(oc, "sh", side_effect=fake):
+            self.assertFalse(oc.largetext_get())
+            self.assertEqual(oc.main(["largetext", "toggle"]), 0)
+        self.assertIn(["xfconf-query", "-c", "xsettings", "-p", "/Xft/DPI", "--create", "-t", "int", "-s", "120"], calls)
+
+    def test_dnd_reads_notifyd(self):
+        with mock.patch.object(oc, "sh", return_value=(0, "true")):
+            self.assertTrue(oc.dnd_get())
+
+
+def desktop(path):
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    cp.optionxform = str
+    cp.read(path)
+    return cp["Desktop Entry"]
+
+
+class DesktopFiles(unittest.TestCase):
+    APPS = OVERLAY / "usr" / "share" / "applications"
+
+    def test_every_orchard_launcher_runs_a_shipped_command(self):
+        for f in sorted(self.APPS.glob("orchard-*.desktop")):
+            exe = desktop(f)["Exec"].split()[0]
+            if exe.startswith("orchard-"):
+                self.assertTrue((OVERLAY / "usr" / "bin" / exe).exists(), f"{f.name}: {exe} missing")
+
+    def test_new_tools_have_launchers_and_icons(self):
+        self.assertEqual(desktop(self.APPS / "orchard-control.desktop")["Exec"], "orchard-control")
+        self.assertEqual(desktop(self.APPS / "orchard-shortcuts.desktop")["Exec"], "orchard-shortcuts")
+        self.assertTrue((ROOT / "branding" / "icons" / "orchard-control.svg").exists())
+        for name in ("orchard-control", "orchard-shortcuts"):
+            self.assertTrue(os.access(OVERLAY / "usr" / "bin" / name, os.X_OK), name)
+
+    def test_panel_has_control_centre_and_skel_launcher(self):
+        tree = ET.parse(OVERLAY / "etc" / "xdg" / "xfce4" / "panel" / "default.xml")
+        ids = [v.get("value") for v in tree.find("./property[@name='panels']/property[@name='panel-1']"
+                                                 "/property[@name='plugin-ids']")]
+        plugins = {p.get("name"): p for p in tree.find("./property[@name='plugins']")}
+        for i in ids:
+            self.assertIn(f"plugin-{i}", plugins, f"plugin-{i} listed but not defined")
+            if plugins[f"plugin-{i}"].get("value") == "launcher":
+                item = plugins[f"plugin-{i}"].find("./property[@name='items']/value").get("value")
+                self.assertTrue((OVERLAY / "etc" / "skel" / ".config" / "xfce4" / "panel" / f"launcher-{i}" / item).exists(),
+                                f"launcher-{i}/{item} missing from skel")
+        self.assertLess(ids.index("7"), ids.index("11"))   # Spotlight, then Control Centre
+        self.assertLess(ids.index("11"), ids.index("8"))   # then notifications
+
+    def test_install_dock_item_is_removed_after_install(self):
+        items = [p.name for p in (OVERLAY / "etc" / "skel" / ".config" / "plank" / "dock1" / "launchers").glob("*install*")]
+        self.assertTrue(items)
+        removelive = (OVERLAY / "etc" / "calamares" / "modules" / "shellprocess-removelive.conf").read_text()
+        installer = (OVERLAY / "usr" / "bin" / "orchard-install").read_text()
+        import fnmatch
+        for name in items:
+            self.assertTrue(fnmatch.fnmatch(name, "*install.dockitem"), name)
+        self.assertIn("'*install.dockitem'", removelive)
+        self.assertIn("'*install.dockitem'", installer)
+
+    def test_session_binds_new_shortcuts(self):
+        setup = (OVERLAY / "usr" / "bin" / "orchard-session-setup").read_text()
+        self.assertIn("k '<Super>s' orchard-control", setup)
+        self.assertIn("k '<Super>slash' orchard-shortcuts", setup)
+        self.assertIn("orchard-control restore", setup)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
