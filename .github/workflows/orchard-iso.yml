@@ -91,7 +91,9 @@ jobs:
 
       - name: Test in QEMU
         if: github.event_name != 'workflow_dispatch' || inputs.run_tests
-        run: sudo python3 orchard-os/test/qemu-test.py out/*.iso --tests iso-menu,live,install,installed --out test-results --work /mnt/orchard-test
+        env:
+          ORCHARD_LOG_SCREENSHOTS: "1"
+        run: sudo -E python3 orchard-os/test/qemu-test.py out/*.iso --tests iso-menu,live,install,installed --out test-results --work /mnt/orchard-test
 
       - name: Upload test results
         if: always()
