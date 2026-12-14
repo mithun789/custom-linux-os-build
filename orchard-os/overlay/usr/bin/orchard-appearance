@@ -76,7 +76,15 @@ else
             printf '@import url("file:///usr/share/orchard/gtk/frost.css");\n'
     } > "$g3/gtk.css"
 fi
-(xfce4-panel -r >/dev/null 2>&1 &)
+# Reload the menu bar for the new styles, but only once it is running and on
+# D-Bus. A menu bar still starting up reads the new styles by itself, and
+# "xfce4-panel -r" sent before then fails and can leave no menu bar at all.
+panel_up() {
+    pgrep -x xfce4-panel >/dev/null &&
+    dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
+        org.freedesktop.DBus.NameHasOwner string:org.xfce.Panel 2>/dev/null | grep -q 'boolean true'
+}
+if panel_up; then (xfce4-panel -r >/dev/null 2>&1 &); fi
 
 # libadwaita / GTK4 apps read ~/.config/gtk-4.0.
 g4="$HOME/.config/gtk-4.0"

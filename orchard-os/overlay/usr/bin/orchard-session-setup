@@ -93,6 +93,10 @@ if [[ "$(cat "$state/setup-version" 2>/dev/null)" != "$VERSION" ]]; then
     pkill -x plank && (sleep 1; setsid plank >/dev/null 2>&1 &)
 fi
 
+# Make sure the menu bar is up once login has settled (it is the only way to the
+# Control Centre, clock and notifications); start it if it is not.
+( sleep 30; pgrep -x xfce4-panel >/dev/null || setsid xfce4-panel >/dev/null 2>&1 ) &
+
 # Night light is applied through the screen's colour ramp, which X forgets at login.
 orchard-control restore >/dev/null 2>&1 || true
 exit 0

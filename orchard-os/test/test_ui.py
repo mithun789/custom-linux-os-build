@@ -218,6 +218,13 @@ class DesktopFiles(unittest.TestCase):
         code = "\n".join(l for l in comp.splitlines() if not l.strip().startswith("#"))
         self.assertNotIn("xfce4-panel -r", code)
 
+    def test_appearance_restarts_only_a_running_panel(self):
+        app = (OVERLAY / "usr" / "bin" / "orchard-appearance").read_text()
+        self.assertIn("if panel_up; then (xfce4-panel -r", app)
+        self.assertIn("NameHasOwner string:org.xfce.Panel", app)
+        setup = (OVERLAY / "usr" / "bin" / "orchard-session-setup").read_text()
+        self.assertIn("pgrep -x xfce4-panel >/dev/null || setsid xfce4-panel", setup)
+
     def test_xfwm4_composites_from_the_start(self):
         hook = (ROOT / "hooks" / "configure-chroot.sh").read_text()
         self.assertIn('("/general/use_compositing", "bool", "true")', hook)

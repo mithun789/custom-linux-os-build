@@ -199,6 +199,8 @@ def test_live_and_install(iso, work, out, do_install):
         time.sleep(30 * SLOW)  # let the welcome window and wallpaper settle
         vm.screenshot(out / "live-desktop.png")
         record("live-desktop", ok, "xfdesktop + xfce4-panel + plank running")
+        if not ok:  # what the session started, and what it said
+            vm.run("pgrep -a -u orchard | head -60; tail -60 ~/.xsession-errors; true")
 
         checks = {
             "live-os-release": "grep -q 'Orchard OS' /etc/os-release",
