@@ -135,6 +135,7 @@ EMPTY_PROMPT = ("Your last reply had no answer: it was cut off while thinking. T
                 "or give your answer.")
 VERIFY_PROMPT = ("Before you finish: check with tools that every part of the request is really done "
                  "(for example read back files you wrote, check command results). Fix anything missing. "
+                 "Do not undo, delete or clean up what the request asked for, and start no new work. "
                  "Then give your final answer.")
 
 
