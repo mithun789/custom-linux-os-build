@@ -2,7 +2,7 @@
 # Per-user desktop setup. Runs at every XFCE login; first-run work is
 # done once and recorded in ~/.config/orchard/setup-version.
 set -u
-VERSION=5
+VERSION=6
 state="$HOME/.config/orchard"
 mkdir -p "$state"
 
@@ -41,10 +41,23 @@ if [[ "$(cat "$state/setup-version" 2>/dev/null)" != "$VERSION" ]]; then
     k 'F4' orchard-launchpad
     k '<Super>Tab' orchard-launchpad
     k '<Super>f' 'orchard-find --gui'
+    k '<Super>s' orchard-control
+    k '<Super>slash' orchard-shortcuts
+    k '<Primary><Shift>5' 'xfce4-screenshooter -w'
 
     # Window tiling: drag a window to a screen edge to snap it, or use
     # Super+arrows (halves) and Super+Alt+arrows (quarters).
     xfconf-query -c xfwm4 -p /general/tile_on_move --create -t bool -s true
+    # Keep full-screen windows composited: Launchpad is a see-through full-screen
+    # window and drew solid black when xfwm4 unredirected it.
+    xfconf-query -c xfwm4 -p /general/unredirect_overlays --create -t bool -s false
+    # New windows open in the middle of the screen (as on macOS and Zorin OS 18),
+    # not wherever there is room.
+    xfconf-query -c xfwm4 -p /general/placement_mode --create -t string -s center
+    xfconf-query -c xfwm4 -p /general/placement_ratio --create -t int -s 100
+    # System Settings opened too small to show its last row of panels.
+    xfconf-query -c xfce4-settings-manager -p /last/window-width --create -t int -s 820
+    xfconf-query -c xfce4-settings-manager -p /last/window-height --create -t int -s 640
     xfconf-query -c xfwm4 -p /general/snap_to_border --create -t bool -s true
     w() { xfconf-query -c xfce4-keyboard-shortcuts -p "/xfwm4/custom/$1" --create -t string -s "$2"; }
     w '<Super>Left' tile_left_key
@@ -61,13 +74,29 @@ if [[ "$(cat "$state/setup-version" 2>/dev/null)" != "$VERSION" ]]; then
     xfconf-query -c xsettings -p /Gtk/ShellShowsAppmenu --create -t bool -s true
     xfconf-query -c xsettings -p /Gtk/DialogsUseHeader --create -t bool -s true
 
-    # Clean desktop: show only removable drives and trash.
+    # Clean desktop: show only removable drives. Trash lives in the dock, like macOS
+    # (a Trash icon on the desktop doubled it and its label was hard to read on light wallpapers).
     xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/show-home --create -t bool -s false
     xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/show-filesystem --create -t bool -s false
-    xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/show-trash --create -t bool -s true
+    xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/show-trash --create -t bool -s false
+
+    # Notifications: top right under the menu bar, like macOS and GNOME, fading out after 6 s.
+    n() { xfconf-query -c xfce4-notifyd -p "/$1" --create -t "$2" -s "$3"; }
+    n notify-location uint 2
+    n expire-timeout int 6
+    n initial-opacity double 0.96
+    n do-fadeout bool true
+    n do-slideout bool true
 
     echo "$VERSION" > "$state/setup-version"
     # Restart the dock so it picks up the per-user theme colors.
     pkill -x plank && (sleep 1; setsid plank >/dev/null 2>&1 &)
 fi
+
+# Make sure the menu bar is up once login has settled (it is the only way to the
+# Control Centre, clock and notifications); start it if it is not.
+( sleep 30; pgrep -x xfce4-panel >/dev/null || setsid xfce4-panel >/dev/null 2>&1 ) &
+
+# Night light is applied through the screen's colour ramp, which X forgets at login.
+orchard-control restore >/dev/null 2>&1 || true
 exit 0

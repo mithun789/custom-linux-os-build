@@ -12,6 +12,8 @@ Tests:
   installed   installed disk boots on BIOS and UEFI to the login screen
   gui-install graphical installer (Calamares): erase disk, create user,
               install, then boot the installed disk and log in
+  ui          screenshot tour: desktop and every Orchard window, light and
+              dark, at 1024x768, 1280x800 and 1920x1080
 
 Usage:
   qemu-test.py ISO [--tests iso-menu,live,install,installed] [--out DIR]
@@ -197,6 +199,8 @@ def test_live_and_install(iso, work, out, do_install):
         time.sleep(30 * SLOW)  # let the welcome window and wallpaper settle
         vm.screenshot(out / "live-desktop.png")
         record("live-desktop", ok, "xfdesktop + xfce4-panel + plank running")
+        if not ok:  # what the session started, and what it said
+            vm.run("pgrep -a -u orchard | head -60; tail -60 ~/.xsession-errors; true")
 
         checks = {
             "live-os-release": "grep -q 'Orchard OS' /etc/os-release",
@@ -440,6 +444,7 @@ def test_gui_install(iso, work, out):
             "gui-installed-fstab": "findmnt -n / && grep -q '^UUID=' /etc/fstab",
             "gui-installed-no-casper": "! dpkg -l casper 2>/dev/null | grep -q '^ii'",
             "gui-installed-lightdm": "systemctl is-active lightdm",
+            "gui-installed-no-install-icon": "! ls ~/.config/plank/dock1/launchers/ /etc/skel/.config/plank/dock1/launchers/ | grep -i install",
         }
         for name, cmd in checks.items():
             record(name, vm.run(cmd, timeout=180) == 0)
@@ -450,6 +455,109 @@ def test_gui_install(iso, work, out):
         record("gui-installed-boot", False, f"timeout: {str(exc).splitlines()[0]}")
     finally:
         vm.kill()
+
+# Windows shown in the UI tour: (screenshot name, command, process to stop afterwards).
+# pkill -f patterns use [x]yz so they don't match (and kill) the shell running them.
+UI_TOUR = [
+    ("welcome", "orchard-welcome --tour", "pkill -f '[o]rchard-welcome'"),
+    ("welcome-look", "orchard-welcome --page look", "pkill -f '[o]rchard-welcome'"),
+    ("welcome-keys", "orchard-welcome --page keys", "pkill -f '[o]rchard-welcome'"),
+    ("welcome-tools", "orchard-welcome --page tools", "pkill -f '[o]rchard-welcome'"),
+    ("control-centre", "orchard-control", "pkill -f '[o]rchard_control.py'"),
+    ("shortcuts", "orchard-shortcuts", "pkill -f '[o]rchard_shortcuts.py'"),
+    ("whisker-menu", "xfce4-popup-whiskermenu", "xdotool key Escape"),
+    ("launchpad", "orchard-launchpad", "pkill -x rofi"),
+    ("spotlight", "orchard-spotlight", "pkill -x rofi"),
+    ("files", "thunar ~", "thunar -q; pkill -xi thunar"),
+    ("settings", "xfce4-settings-manager", "pkill -f '[x]fce4-settings-manager'"),
+    ("find-files", "orchard-find --gui", "pkill -x rofi; pkill -f '[o]rchard_find.py'; pkill -x zenity"),
+    ("doctor", "orchard-doctor --gui", "pkill -f '[o]rchard_doctor.py'; pkill -x zenity"),
+    ("updates", "orchard-autopilot gui", "pkill -f '[o]rchard-autopilot gui'; pkill -f '[o]rchard_autopilot'; sleep 1; pkill -x zenity"),
+    ("agent", "xfce4-terminal -T 'Orchard Agent' -x orchard-agent", "pkill -f '[O]rchard Agent'"),
+    ("notification", "notify-send -i orchard-logo 'Updates ready' '3 updates can be installed safely.'", "true"),
+]
+CLOSE_ALL = ("for w in $(wmctrl -l | grep -vE 'xfce4-panel|Desktop|plank|xfdesktop' | cut -d' ' -f1); "
+             "do wmctrl -ic $w; done")
+SLOW_WINDOWS = {"updates": 25, "doctor": 25, "find-files": 15, "agent": 20, "notification": 3}
+# The full tour runs at the most common laptop size; the others show the desktop and a few windows.
+UI_SIZES = [("1280x800", None),
+            ("1024x768", {"welcome", "welcome-look", "welcome-tools", "control-centre", "launchpad", "settings", "updates"}),
+            ("1920x1080", {"welcome", "welcome-tools", "control-centre", "launchpad", "spotlight", "files"})]
+
+
+def test_ui_tour(iso, work, out):
+    """Screenshots of the desktop and every Orchard window, in light and dark, at three screen sizes."""
+    kernel, initrd = extract_boot_files(iso, work)
+    append = "boot=casper quiet splash console=tty0 console=ttyS0,115200n8"
+    vm = VM(work, "ui", iso=iso, kernel=kernel, initrd=initrd, append=append, mem=6144)
+    env = "DISPLAY=:0 XAUTHORITY=/home/orchard/.Xauthority DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus"
+    try:
+        login(vm, "orchard", "", timeout=900)
+        for _ in range(60):
+            if vm.run("pgrep -x xfdesktop >/dev/null && pgrep -x xfce4-panel >/dev/null && pgrep -x plank >/dev/null") == 0:
+                break
+            time.sleep(10)
+        time.sleep(30 * SLOW)
+        vm.screenshot(out / "ui-first-login.png")
+        record("ui-menu-bar-at-login", vm.run("pgrep -x xfce4-panel") == 0, "xfce4-panel still running after login")
+        # Is the desktop composited? Without it, rounded corners and see-through
+        # backgrounds draw black.
+        composited = ("python3 -c 'import gi; gi.require_version(\"Gdk\", \"3.0\"); from gi.repository import Gdk; "
+                      "c = Gdk.Screen.get_default().is_composited(); print(\"composited:\", c); raise SystemExit(0 if c else 1)'")
+        vm.run(f"{env} xfconf-query -c xfwm4 -lv | grep -E 'compositing|unredirect|vblank'; cat ~/.config/orchard/picom.log; "
+               f"cat ~/.config/orchard/material; pgrep -a picom; grep -iE 'xfwm|composit|glx' ~/.xsession-errors | tail -20; true")
+        record("ui-composited", vm.run(f"{env} {composited}") == 0, "Gdk.Screen.is_composited()")
+        vm.run(f"{env} xrandr -q | head -30; true")
+        vm.run("pkill -f orchard-welcome; true")
+        for size, only in UI_SIZES:
+            rc = vm.run(f"{env} xrandr -s {size}")
+            record(f"ui-size-{size}", rc == 0, "xrandr")
+            time.sleep(8 * SLOW)
+            for theme in ("light", "dark"):
+                vm.run(f"{env} orchard-appearance {theme}")
+                time.sleep(8 * SLOW)
+                tag = f"{size}-{theme}"
+                vm.screenshot(out / f"ui-{tag}-desktop.png")
+                for name, cmd, stop in UI_TOUR:
+                    if only and name not in only:
+                        continue
+                    vm.run(f"({env} {cmd} >/tmp/ui-{name}.log 2>&1 &)")
+                    time.sleep(SLOW_WINDOWS.get(name, 10) * SLOW)
+                    vm.screenshot(out / f"ui-{tag}-{name}.png")
+                    vm.run(f"{env} sh -c {shlex.quote(stop)} >/dev/null 2>&1; true")
+                    # Close whatever the step left open (dialogs that outlive their tool).
+                    vm.run(f"{env} sh -c {shlex.quote(CLOSE_ALL)} >/dev/null 2>&1; true")
+                    time.sleep(3)
+        # Things a person meets that a screenshot can't show.
+        checks = {
+            "ui-control-status": f"{env} orchard-control status",
+            "ui-control-dnd": f"{env} orchard-control dnd on && {env} orchard-control status --json | grep -q '\"dnd\": true' && {env} orchard-control dnd off",
+            "ui-control-largetext": f"{env} orchard-control largetext on && {env} xfconf-query -c xsettings -p /Xft/DPI | grep -qx 120 && {env} orchard-control largetext off",
+            "ui-shortcuts-list": f"{env} orchard-shortcuts --list | tee /dev/stderr | grep -q 'Control Centre'",
+            "ui-no-desktop-trash": f"{env} xfconf-query -c xfce4-desktop -p /desktop-icons/file-icons/show-trash | grep -qx false",
+            # The menu bar is still there after the whole tour (a failed panel restart used to remove it).
+            "ui-menu-bar": "pgrep -x xfce4-panel",
+            "ui-one-compositor": "! { pgrep -x picom && grep -q 'software=1' ~/.config/orchard/picom.log; }",
+            "ui-windows-left-open": f"{env} wmctrl -l 2>/dev/null | grep -vE 'xfce4-panel|Desktop|plank|xfdesktop' | tee /dev/stderr | wc -l | grep -qx 0",
+            # Every icon named by an Orchard launcher exists in the icon theme (run in a
+            # child shell: an "exit" here would end the serial login).
+            "ui-icons-resolve": f"{env} python3 -c 'import gi, glob, configparser as cp; gi.require_version(\"Gtk\", \"3.0\"); "
+                                "from gi.repository import Gtk; t = Gtk.IconTheme.get_default(); "
+                                "icons = [c[\"Desktop Entry\"].get(\"Icon\") for f in glob.glob(\"/usr/share/applications/orchard-*.desktop\") "
+                                "for c in [cp.ConfigParser(interpolation=None)] if c.read(f)]; "
+                                "missing = [i for i in icons if i and not t.has_icon(i)]; "
+                                "print(\"missing icons:\", missing); raise SystemExit(1 if missing else 0)'",
+        }
+        for name, cmd in checks.items():
+            record(name, vm.run(cmd) == 0)
+        vm.send("sudo poweroff")
+        time.sleep(5)
+    except pexpect.TIMEOUT as exc:
+        vm.screenshot(out / "ui-timeout.png")
+        record("ui-tour", False, f"timeout: {str(exc).splitlines()[0]}")
+    finally:
+        vm.kill()
+
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -482,6 +590,8 @@ def main():
             record("installed", False, "no installed disk")
     if "gui-install" in tests:
         test_gui_install(iso, work, out)
+    if "ui" in tests:
+        test_ui_tour(iso, work, out)
 
     print("\n================ Orchard OS test summary ================")
     for name, ok, detail in RESULTS:

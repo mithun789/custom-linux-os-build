@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <!-- Control Centre: two switches, mid grey so it reads on the light and the dark menu bar. -->
+  <rect x="1" y="2" width="14" height="5.4" rx="2.7" fill="#7A8496"/>
+  <circle cx="11.6" cy="4.7" r="1.9" fill="#FFFFFF"/>
+  <rect x="1.6" y="9.2" width="12.8" height="4.2" rx="2.1" fill="none" stroke="#7A8496" stroke-width="1.2"/>
+  <circle cx="4.3" cy="11.3" r="1.9" fill="#7A8496"/>
+</svg>

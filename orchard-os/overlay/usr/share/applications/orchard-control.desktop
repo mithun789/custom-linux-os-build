@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Control Centre
+Comment=Wi-Fi, Bluetooth, dark mode, do not disturb, night light and sound (Super+S)
+Exec=orchard-control
+Icon=orchard-control
+Categories=Settings;
+Keywords=quick;settings;wifi;bluetooth;dark;night;volume;brightness;do not disturb;

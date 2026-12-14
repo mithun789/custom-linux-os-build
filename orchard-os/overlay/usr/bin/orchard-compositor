@@ -25,8 +25,18 @@ set_material() {  # glass (blur available) or frost; refresh styles when it chan
 }
 
 if [[ $software_gl -eq 1 || -f "$state/reduce-transparency" ]] || ! command -v picom >/dev/null; then
-    set_material frost
+    # Turn compositing on before the styles are refreshed: windows made while it is
+    # off (the menu bar's popups, the Welcome window) draw their rounded corners and
+    # see-through edges in black until they are recreated.
+    # Any other picom (an old session, a stock autostart) would keep xfwm4 from compositing.
+    if pkill -x picom 2>/dev/null; then xfwm_comp false; sleep 1; fi
     xfwm_comp true
+    sleep 1
+    set_material frost
+    # No panel restart here: at login the panel may not have registered on D-Bus
+    # yet, and "xfce4-panel -r" then fails with an error and leaves no menu bar.
+    # xfwm4 composites from the start (see configure-chroot.sh), so the panel's
+    # popups already have see-through corners.
     exit 0
 fi
 

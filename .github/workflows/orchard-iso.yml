@@ -20,6 +20,10 @@ on:
         description: "Skip the build and test the ISO from this earlier run (run id, empty = build)"
         type: string
         default: ""
+      ui_only:
+        description: "With iso_run_id: run only the UI screenshot tour"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -41,6 +45,8 @@ jobs:
         run: python3 -m py_compile orchard-os/overlay/usr/lib/orchard/*.py orchard-os/test/*.py
       - name: orchard-find and orchard-doctor tests
         run: python3 orchard-os/test/test_tools.py
+      - name: Control Centre, shortcuts sheet and desktop layout tests
+        run: python3 orchard-os/test/test_ui.py
       - name: Orchard Agent and Autopilot tests
         run: python3 orchard-os/test/test_agent.py
       - name: Orchard Agent end to end with a scripted model
@@ -118,7 +124,7 @@ jobs:
     # Drives the graphical installer (Calamares) on the ISO built above, then
     # boots the installed disk. Screenshots of every step are uploaded.
     needs: build
-    if: always() && (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.iso_run_id != ''))
+    if: always() && !inputs.ui_only && (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.iso_run_id != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -145,6 +151,38 @@ jobs:
         with:
           name: gui-install-results
           path: gui-results/
+
+  ui-tour:
+    # Screenshots of the desktop and every Orchard window in light and dark at
+    # 1024x768, 1280x800 and 1920x1080, to catch clipped, broken or ugly UI.
+    needs: build
+    if: always() && (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.iso_run_id != ''))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: orchard-os-iso
+          path: out
+          run-id: ${{ inputs.iso_run_id || github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install test tools and enable KVM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf python3-pexpect xorriso imagemagick
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm || true
+      - name: UI screenshot tour
+        env:
+          ORCHARD_LOG_SCREENSHOTS: "1"
+        run: sudo -E python3 orchard-os/test/qemu-test.py out/*.iso --tests ui --out ui-results --work /mnt/orchard-ui
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-tour-results
+          path: ui-results/
 
   release:
     # Publish only an ISO that passed every test, the graphical install included.
