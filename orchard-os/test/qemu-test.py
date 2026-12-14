@@ -12,6 +12,8 @@ Tests:
   installed   installed disk boots on BIOS and UEFI to the login screen
   gui-install graphical installer (Calamares): erase disk, create user,
               install, then boot the installed disk and log in
+  ui          screenshot tour: desktop and every Orchard window, light and
+              dark, at 1024x768, 1280x800 and 1920x1080
 
 Usage:
   qemu-test.py ISO [--tests iso-menu,live,install,installed] [--out DIR]
@@ -440,6 +442,7 @@ def test_gui_install(iso, work, out):
             "gui-installed-fstab": "findmnt -n / && grep -q '^UUID=' /etc/fstab",
             "gui-installed-no-casper": "! dpkg -l casper 2>/dev/null | grep -q '^ii'",
             "gui-installed-lightdm": "systemctl is-active lightdm",
+            "gui-installed-no-install-icon": "! ls ~/.config/plank/dock1/launchers/ /etc/skel/.config/plank/dock1/launchers/ | grep -i install",
         }
         for name, cmd in checks.items():
             record(name, vm.run(cmd, timeout=180) == 0)
@@ -450,6 +453,75 @@ def test_gui_install(iso, work, out):
         record("gui-installed-boot", False, f"timeout: {str(exc).splitlines()[0]}")
     finally:
         vm.kill()
+
+# Windows shown in the UI tour: (screenshot name, command, process to stop afterwards).
+UI_TOUR = [
+    ("welcome", "orchard-welcome", "pkill -f orchard-welcome"),
+    ("whisker-menu", "xfce4-popup-whiskermenu", "xdotool key Escape"),
+    ("launchpad", "orchard-launchpad", "pkill -x rofi"),
+    ("spotlight", "orchard-spotlight", "pkill -x rofi"),
+    ("files", "thunar ~", "pkill -x thunar"),
+    ("settings", "xfce4-settings-manager", "pkill -f xfce4-settings-manager"),
+    ("find-files", "orchard-find --gui", "pkill -f 'orchard_find.py --gui'"),
+    ("doctor", "orchard-doctor --gui", "pkill -f 'orchard_doctor.py --gui'"),
+    ("updates", "orchard-autopilot gui", "pkill -f 'orchard-autopilot gui'; pkill -x zenity"),
+    ("agent", "xfce4-terminal -T 'Orchard Agent' -x orchard-agent", "pkill -f 'Orchard Agent'"),
+    ("notification", "notify-send -i orchard-logo 'Updates ready' '3 updates can be installed safely.'", "true"),
+]
+# The full tour runs at the most common laptop size; the others show the desktop and a few windows.
+UI_SIZES = [("1280x800", None), ("1024x768", {"welcome", "launchpad", "settings", "updates"}),
+            ("1920x1080", {"welcome", "launchpad", "spotlight", "files"})]
+
+
+def test_ui_tour(iso, work, out):
+    """Screenshots of the desktop and every Orchard window, in light and dark, at three screen sizes."""
+    kernel, initrd = extract_boot_files(iso, work)
+    append = "boot=casper quiet splash console=tty0 console=ttyS0,115200n8"
+    vm = VM(work, "ui", iso=iso, kernel=kernel, initrd=initrd, append=append, mem=6144)
+    env = "DISPLAY=:0 XAUTHORITY=/home/orchard/.Xauthority DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus"
+    try:
+        login(vm, "orchard", "", timeout=900)
+        for _ in range(60):
+            if vm.run("pgrep -x xfdesktop >/dev/null && pgrep -x xfce4-panel >/dev/null && pgrep -x plank >/dev/null") == 0:
+                break
+            time.sleep(10)
+        time.sleep(30 * SLOW)
+        vm.screenshot(out / "ui-first-login.png")
+        vm.run(f"{env} xrandr -q | head -30; true")
+        vm.run("pkill -f orchard-welcome; true")
+        for size, only in UI_SIZES:
+            rc = vm.run(f"{env} xrandr -s {size}")
+            record(f"ui-size-{size}", rc == 0, "xrandr")
+            time.sleep(8 * SLOW)
+            for theme in ("light", "dark"):
+                vm.run(f"{env} orchard-appearance {theme}")
+                time.sleep(8 * SLOW)
+                tag = f"{size}-{theme}"
+                vm.screenshot(out / f"ui-{tag}-desktop.png")
+                for name, cmd, stop in UI_TOUR:
+                    if only and name not in only:
+                        continue
+                    vm.run(f"({env} {cmd} >/tmp/ui-{name}.log 2>&1 &)")
+                    time.sleep((25 if name in ("updates", "doctor", "find-files", "agent") else 10) * SLOW)
+                    vm.screenshot(out / f"ui-{tag}-{name}.png")
+                    vm.run(f"{env} sh -c {shlex.quote(stop)} >/dev/null 2>&1; true")
+                    time.sleep(3)
+        # Things a person meets that a screenshot can't show.
+        checks = {
+            "ui-windows-left-open": f"{env} wmctrl -l 2>/dev/null | grep -vE 'xfce4-panel|Desktop|plank|xfdesktop' | tee /dev/stderr | wc -l | grep -qx 0",
+            "ui-icons-resolve": "for i in orchard-logo orchard-agent orchard-ai orchard-launchpad system-search; do "
+                                "ls /usr/share/icons/*/*/apps/$i.* /usr/share/icons/*/scalable/apps/$i.* /usr/share/pixmaps/$i.* 2>/dev/null | grep -q . || { echo missing $i; exit 1; }; done",
+        }
+        for name, cmd in checks.items():
+            record(name, vm.run(cmd) == 0)
+        vm.send("sudo poweroff")
+        time.sleep(5)
+    except pexpect.TIMEOUT as exc:
+        vm.screenshot(out / "ui-timeout.png")
+        record("ui-tour", False, f"timeout: {str(exc).splitlines()[0]}")
+    finally:
+        vm.kill()
+
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -482,6 +554,8 @@ def main():
             record("installed", False, "no installed disk")
     if "gui-install" in tests:
         test_gui_install(iso, work, out)
+    if "ui" in tests:
+        test_ui_tour(iso, work, out)
 
     print("\n================ Orchard OS test summary ================")
     for name, ok, detail in RESULTS:
