@@ -121,8 +121,10 @@ RULES = [
 ]
 
 # Files that other Ubuntu packages also ship. Orchard's version replaces them
-# through dpkg-divert (the original is kept as FILE.distrib and comes back
-# when the Orchard package is removed).
+# through dpkg-divert: the original is kept as FILE.distrib and comes back when
+# the Orchard package is removed. Orchard's file is shipped under REPLACED and
+# put in place by postinst (a symlink in /etc, so dpkg never sees two packages'
+# conffiles at one path; a copy elsewhere).
 DIVERTS = {
     "orchard-system": ["etc/default/earlyoom", "etc/systemd/zram-generator.conf"],
     # picom starts its own copy with stock settings; orchard-compositor decides which compositor runs.
@@ -130,6 +132,8 @@ DIVERTS = {
     "orchard-live": ["etc/casper.conf"],
     "orchard-identity": ["usr/lib/os-release", "etc/issue", "etc/issue.net", "etc/update-motd.d/00-header"],
 }
+
+REPLACED = "usr/share/orchard/replaced"
 
 PACKAGES = {
     "orchard-branding": {
@@ -372,10 +376,13 @@ def write_control(pkg, root, version):
             scripts[name] = f.read_text()
     if diverts:
         add = "\n".join(f"    orchard_divert_add /{d}" for d in diverts)
+        place = "\n".join(f"    orchard_place /{d}" for d in diverts)
         rem = "\n".join(f"    orchard_divert_remove /{d}" for d in diverts)
         pre = DIVERT_PREINST.format(pkg=pkg, add=add)
-        post = DIVERT_POSTRM.format(pkg=pkg, rem=rem)
+        inst = DIVERT_POSTINST.format(pkg=pkg, place=place, replaced=REPLACED)
+        post = DIVERT_POSTRM.format(pkg=pkg, rem=rem, replaced=REPLACED)
         scripts["preinst"] = merge_script(pre, scripts.get("preinst"))
+        scripts["postinst"] = merge_script(inst, scripts.get("postinst"))
         scripts["postrm"] = merge_script(post, scripts.get("postrm"))
     for name, text in scripts.items():
         p = deb / name
@@ -401,23 +408,68 @@ def merge_script(generated, extra):
 
 DIVERT_PREINST = """#!/bin/sh
 set -e
-# Orchard replaces these files that other packages also ship. dpkg-divert keeps
-# the original as FILE.distrib.
+# Orchard replaces these files that other packages also ship. The original is
+# copied to FILE.distrib first and the diversion added without moving anything,
+# so the file is never missing (some are part of Essential packages).
 orchard_divert_add() {{
     f="$1"
     owner="$(dpkg-divert --listpackage "$f" 2>/dev/null || true)"
     if [ "$owner" = "LOCAL" ]; then
-        # Orchard OS 1.2 and older diverted some files locally from the ISO build.
+        # Orchard OS 1.2 diverted some files locally from the ISO build.
         # Hand the diversion over without moving any file.
         old="$(dpkg-divert --truename "$f")"
-        dpkg-divert --local --quiet --remove "$f"
-        dpkg-divert --package {pkg} --quiet --divert "$old" --add "$f"
+        dpkg-divert --local --quiet --no-rename --remove "$f"
+        dpkg-divert --package {pkg} --quiet --no-rename --divert "$old" --add "$f"
     elif [ "$owner" != "{pkg}" ]; then
-        dpkg-divert --package {pkg} --quiet --rename --divert "$f.distrib" --add "$f"
+        if [ -e "$f" ] || [ -L "$f" ]; then
+            [ -e "$f.distrib" ] || cp -a "$f" "$f.distrib"
+        fi
+        dpkg-divert --package {pkg} --quiet --no-rename --divert "$f.distrib" --add "$f"
+        # The other package may be unpacked but not configured yet (same apt run):
+        # its new conffile waits as FILE.dpkg-new, and dpkg now looks for it under
+        # the diverted name.
+        if [ -e "$f.dpkg-new" ] && [ ! -e "$f.distrib.dpkg-new" ]; then
+            mv "$f.dpkg-new" "$f.distrib.dpkg-new"
+        fi
     fi
 }}
 if [ "$1" = install ] || [ "$1" = upgrade ]; then
 {add}
+fi
+"""
+
+DIVERT_POSTINST = """#!/bin/sh
+set -e
+# Put Orchard's version in place. In /etc it is a symlink, and a file you put
+# there yourself is kept.
+orchard_place() {{
+    f="$1"
+    src="/{replaced}$f"
+    if [ ! -e "$src" ]; then
+        # Nothing replaces it: the file is only moved aside (kept as FILE.distrib).
+        if [ ! -e "$f.distrib" ] || cmp -s "$f" "$f.distrib"; then
+            rm -f "$f"
+        fi
+        return 0
+    fi
+    case "$f" in
+        /etc/*)
+            if [ -L "$f" ] && [ "$(readlink "$f")" = "$src" ]; then
+                return 0
+            fi
+            if [ ! -e "$f" ] || [ ! -e "$f.distrib" ] || cmp -s "$f" "$f.distrib"; then
+                rm -f "$f"
+                ln -s "$src" "$f"
+            fi
+            ;;
+        *)
+            cp -a "$src" "$f.orchard-new"
+            mv -f "$f.orchard-new" "$f"
+            ;;
+    esac
+}}
+if [ "$1" = configure ]; then
+{place}
 fi
 """
 
@@ -426,8 +478,17 @@ set -e
 orchard_divert_remove() {{
     f="$1"
     if [ "$(dpkg-divert --listpackage "$f" 2>/dev/null || true)" = "{pkg}" ]; then
-        rm -f "$f"
-        dpkg-divert --package {pkg} --quiet --rename --remove "$f"
+        if [ -L "$f" ] && [ "$(readlink "$f")" = "/{replaced}$f" ]; then
+            rm -f "$f"
+        elif [ "${{f#/etc/}}" = "$f" ]; then
+            rm -f "$f"   # Orchard's copy outside /etc
+        fi
+        if [ -e "$f" ]; then
+            # A file of your own is there: keep it and leave the original as FILE.distrib.
+            dpkg-divert --package {pkg} --quiet --no-rename --remove "$f"
+        else
+            dpkg-divert --package {pkg} --quiet --rename --remove "$f"
+        fi
     fi
 }}
 if [ "$1" = remove ] || [ "$1" = purge ] || [ "$1" = abort-install ] || [ "$1" = disappear ]; then
@@ -488,6 +549,8 @@ def main(argv=None):
             r.mkdir()
         for rel in overlay_files():
             pkg, target = package_for(rel)
+            if target in DIVERTS.get(pkg, []):
+                target = f"{REPLACED}/{target}"
             copy_file(OVERLAY / rel, roots[pkg] / target, target)
         if not args.no_artwork:
             make_artwork(roots["orchard-branding"])

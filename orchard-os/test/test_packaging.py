@@ -102,17 +102,23 @@ class Build(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             subprocess.run(["dpkg-deb", "-e", str(self.debs["orchard-system"]), t], check=True)
             conff = Path(t, "conffiles").read_text().split()
-            self.assertIn("/etc/default/earlyoom", conff)
             self.assertTrue(all(c.startswith("/etc/") for c in conff))
+            # A diverted file is never a conffile of ours (dpkg would ask about it).
+            self.assertNotIn("/etc/default/earlyoom", conff)
+            self.assertIn("/etc/apt/apt.conf.d/52orchard-security-updates", conff)
             pre = Path(t, "preinst").read_text()
             self.assertIn("orchard_divert_add /etc/default/earlyoom", pre)
+            self.assertIn("--no-rename", pre)
             post = Path(t, "postinst").read_text()
+            self.assertIn("orchard_place /etc/default/earlyoom", post)
             self.assertIn("deb-systemd-helper enable", post)
+        self.assertIn("/usr/share/orchard/replaced/etc/default/earlyoom", contents(self.debs["orchard-system"]))
 
     def test_identity_ships_os_release(self):
         files = contents(self.debs["orchard-identity"])
-        self.assertIn("/usr/lib/os-release", files)
-        self.assertIn("/etc/update-motd.d/00-header", files)
+        self.assertIn("/usr/share/orchard/replaced/usr/lib/os-release", files)
+        self.assertIn("/usr/share/orchard/replaced/etc/update-motd.d/00-header", files)
+        self.assertNotIn("/usr/lib/os-release", files)
 
     def test_live_removed_from_installed_systems(self):
         conf = (ROOT / "overlay/etc/calamares/modules/shellprocess-removelive.conf").read_text()
