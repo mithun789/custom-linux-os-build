@@ -209,8 +209,9 @@ class DesktopFiles(unittest.TestCase):
         self.assertNotIn('"-lines"', find)   # removed in rofi 1.7
 
     def test_stock_picom_autostart_removed(self):
-        hook = (ROOT / "hooks" / "configure-chroot.sh").read_text()
-        self.assertIn("rm -f /etc/xdg/autostart/picom.desktop", hook)
+        # orchard-desktop moves picom's own autostart file aside with dpkg-divert.
+        build = (ROOT / "packaging" / "build-debs.py").read_text()
+        self.assertIn('"etc/xdg/autostart/picom.desktop"', build)
 
     def test_compositor_never_restarts_the_panel(self):
         # "xfce4-panel -r" at login, before the panel is on D-Bus, removed the menu bar.
@@ -231,7 +232,7 @@ class DesktopFiles(unittest.TestCase):
         self.assertIn("pgrep -x xfce4-panel >/dev/null || setsid xfce4-panel", setup)
 
     def test_xfwm4_composites_from_the_start(self):
-        hook = (ROOT / "hooks" / "configure-chroot.sh").read_text()
+        hook = (OVERLAY / "usr" / "lib" / "orchard" / "setup" / "desktop-defaults").read_text()
         self.assertIn('("/general/use_compositing", "bool", "true")', hook)
         self.assertIn('("/general/unredirect_overlays", "bool", "false")', hook)
 

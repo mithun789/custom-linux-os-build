@@ -431,6 +431,12 @@ class Autopilot(unittest.TestCase):
         self.assertEqual((p["risk"], p["risk_reasons"]), ("low", ["routine package updates"]))
         self.assertIsNone(p["download_bytes"])
 
+    def test_orchard_tool_updates_are_named(self):
+        sim = "Inst orchard-ai [1.2.40] (1.2.41 Orchard OS:noble [all])\n"
+        p = ap.build_plan(sim)
+        self.assertEqual(p["orchard_updates"], ["orchard-ai"])
+        self.assertTrue(any("1 Orchard tool updates" in s for s in p["steps"]))
+
     def test_up_to_date(self):
         p = ap.build_plan("")
         self.assertTrue(p["up_to_date"])

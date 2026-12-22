@@ -1,0 +1,22 @@
+#!/bin/sh
+set -e
+TIMERS="orchard-guard.timer orchard-scan.timer orchard-autopilot.timer orchard-autopilot-boot-check.timer orchard-security-updates.timer"
+if [ "$1" = configure ]; then
+    mkdir -p /var/log/orchard /var/lib/orchard /var/log/journal
+    for t in $TIMERS; do
+        [ -f "/etc/systemd/system/$t" ] || continue
+        if deb-systemd-helper debian-installed "$t"; then
+            deb-systemd-helper update-state "$t" >/dev/null || true
+        fi
+        deb-systemd-helper enable "$t" >/dev/null || true
+    done
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload >/dev/null 2>&1 || true
+        for t in $TIMERS; do
+            [ -f "/etc/systemd/system/$t" ] || continue
+            deb-systemd-invoke start "$t" >/dev/null 2>&1 || true
+        done
+        systemctl restart systemd-journald >/dev/null 2>&1 || true
+        sysctl -q --system >/dev/null 2>&1 || true
+    fi
+fi

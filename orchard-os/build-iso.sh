@@ -6,14 +6,21 @@
 #
 # Usage: sudo ./build-iso.sh [--work DIR] [--out DIR] [--clean] [--from STAGE]
 #
-# Stages: base packages themes config squashfs iso
+# Stages: base packages debs config squashfs iso
+#
+# Orchard's own tools, settings and artwork are built into .deb packages
+# (packaging/build-debs.py) and installed into the image, the same packages
+# the Orchard apt repository serves to installed systems.
+#   ORCHARD_PKG_VERSION  package version (default: ORCHARD_VERSION.<commit count>)
+#   ORCHARD_KEYRING      public key of the Orchard repository; when set, the
+#                        image gets orchard-archive-keyring and the apt source
 # Each finished stage leaves a marker in $WORK/.done-<stage>, so a failed
 # build resumes where it stopped. Use --from STAGE to force a rerun from a stage.
 #
 # Host requirements (Ubuntu/Debian):
 #   apt-get install debootstrap squashfs-tools xorriso grub-pc-bin \
 #     grub-efi-amd64-bin grub-common mtools dosfstools git python3-pil librsvg2-bin \
-#     imagemagick fonts-inter
+#     imagemagick fonts-inter dpkg-dev
 
 set -euo pipefail
 
@@ -42,7 +49,7 @@ done
 CHROOT="$WORK/chroot"
 ISODIR="$WORK/iso"
 SRC="$WORK/src"
-STAGES=(base packages themes config squashfs iso)
+STAGES=(base packages debs config squashfs iso)
 
 log() { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
 
@@ -137,35 +144,14 @@ EOF
     in_chroot apt-get clean
 }
 
-# -------------------------------------------------------------- themes
-fetch_repo() {
-    local name="$1" url="$2" rev="$3"
-    if [[ ! -d "$SRC/$name/.git" ]]; then
-        git clone --filter=blob:none "$url" "$SRC/$name"
-    fi
-    git -C "$SRC/$name" fetch -q --depth 1 origin "$rev" || true
-    git -C "$SRC/$name" checkout -q "$rev"
-}
-
-stage_themes() {
-    fetch_repo WhiteSur-gtk-theme  https://github.com/vinceliuice/WhiteSur-gtk-theme.git  "$WHITESUR_GTK_REV"
-    fetch_repo WhiteSur-icon-theme https://github.com/vinceliuice/WhiteSur-icon-theme.git "$WHITESUR_ICON_REV"
-    fetch_repo WhiteSur-cursors    https://github.com/vinceliuice/WhiteSur-cursors.git    "$WHITESUR_CURSOR_REV"
-
-    local themes="$CHROOT/usr/share/themes" icons="$CHROOT/usr/share/icons"
-    mkdir -p "$themes" "$icons"
-    for v in WhiteSur-Light WhiteSur-Dark WhiteSur-Light-solid WhiteSur-Dark-solid; do
-        rm -rf "${themes:?}/$v"
-        tar -xJf "$SRC/WhiteSur-gtk-theme/release/$v.tar.xz" -C "$themes"
-    done
-    rm -rf "$icons/WhiteSur-cursors"
-    cp -a "$SRC/WhiteSur-cursors/dist" "$icons/WhiteSur-cursors"
-    "$HERE/scripts/install-whitesur-icons.sh" "$SRC/WhiteSur-icon-theme" "$icons"
-    for d in WhiteSur WhiteSur-dark WhiteSur-light WhiteSur-cursors; do
-        in_chroot gtk-update-icon-cache -f "/usr/share/icons/$d" || true
-    done
-    # GTK4 / libadwaita apps follow the light/dark preference via the portal,
-    # and the gtk-4.0 folder of the theme is linked per-user by orchard-appearance.
+# ---------------------------------------------------------------- debs
+stage_debs() {
+    rm -rf "$WORK/debs" "$WORK/themes-root"
+    "$HERE/packaging/stage-themes.sh" "$WORK/themes-root" "$SRC"
+    local args=(--out "$WORK/debs" --themes-dir "$WORK/themes-root")
+    [[ -n "${ORCHARD_PKG_VERSION:-}" ]] && args+=(--version "$ORCHARD_PKG_VERSION")
+    [[ -n "${ORCHARD_KEYRING:-}" && -s "${ORCHARD_KEYRING:-}" ]] && args+=(--keyring "$ORCHARD_KEYRING")
+    python3 "$HERE/packaging/build-debs.py" "${args[@]}"
 }
 
 # -------------------------------------------------------------- config
@@ -222,55 +208,18 @@ stage_config() {
         in_chroot apt-get -y purge linux-generic linux-image-generic linux-headers-generic linux-cloud-tools-generic $old || true
     fi
     in_chroot apt-get -y autoremove --purge
-    log "Generating artwork"
-    local bg="$CHROOT/usr/share/backgrounds/orchard"
-    mkdir -p "$bg" "$CHROOT/usr/share/pixmaps" "$CHROOT/usr/share/orchard"
-    python3 "$HERE/branding/make-wallpapers.py" "$bg"
-    for s in 16 22 24 32 48 64 128 256; do
-        mkdir -p "$CHROOT/usr/share/icons/hicolor/${s}x${s}/apps"
-        rsvg-convert -w "$s" -h "$s" "$HERE/branding/orchard-logo.svg" \
-            -o "$CHROOT/usr/share/icons/hicolor/${s}x${s}/apps/orchard-logo.png"
-    done
-    mkdir -p "$CHROOT/usr/share/icons/hicolor/scalable/apps"
-    cp "$HERE/branding/orchard-logo.svg" "$CHROOT/usr/share/icons/hicolor/scalable/apps/orchard-logo.svg"
-    rsvg-convert -w 256 -h 256 "$HERE/branding/orchard-logo.svg" -o "$CHROOT/usr/share/pixmaps/orchard-logo.png"
-    for icon in "$HERE"/branding/icons/*.svg; do
-        cp "$icon" "$CHROOT/usr/share/icons/hicolor/scalable/apps/"
-    done
-    in_chroot gtk-update-icon-cache -f /usr/share/icons/hicolor || true
-
-    mkdir -p "$CHROOT/usr/share/sounds/orchard"
-    python3 "$HERE/branding/make-chime.py" "$CHROOT/usr/share/sounds/orchard/login.wav"
-
-    log "Copying overlay"
+    log "Installing the Orchard packages"
+    rm -rf "$CHROOT/tmp/orchard-debs"
+    mkdir -p "$CHROOT/tmp/orchard-debs"
+    cp "$WORK"/debs/*_all.deb "$WORK"/debs/*_amd64.deb "$CHROOT/tmp/orchard-debs/" 2>/dev/null || true
     # Dock launchers are replaced as a set, so stale items from older builds go away.
     rm -rf "${CHROOT:?}/etc/skel/.config/plank"
-    cp -a "$HERE/overlay/." "$CHROOT/"
-    chmod 0440 "$CHROOT/etc/sudoers.d/"* 2>/dev/null || true
-    chmod +x "$CHROOT/usr/bin/orchard-"* "$CHROOT/usr/lib/orchard/"* 2>/dev/null || true
-
-    # Calamares branding images.
-    local cb="$CHROOT/etc/calamares/branding/orchard"
-    rsvg-convert -w 128 -h 128 "$HERE/branding/orchard-logo.svg" -o "$cb/logo.png"
-    convert "$bg/orchard-light.png" -resize 800x450^ -gravity center -extent 800x450 "$cb/welcome.png"
-    convert "$bg/orchard-dark.png" -resize 800x450^ -gravity center -extent 800x450 "$cb/slide1.png"
-
-    # Plymouth boot splash: logo + wordmark on a dark background.
-    local pt="$CHROOT/usr/share/plymouth/themes/orchard"
-    rsvg-convert -w 160 -h 160 "$HERE/branding/orchard-logo.svg" -o "$pt/logo.png"
-
-    # Login screen wordmark (logo + name).
-    cat > "$WORK/greeter-logo.svg" <<SVG
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="360" height="72">
-  <image x="0" y="4" width="64" height="64" xlink:href="file://$HERE/branding/orchard-logo.svg"/>
-  <text x="76" y="48" font-family="Inter, DejaVu Sans, sans-serif" font-size="34" font-weight="700" fill="#FFFFFF">Orchard OS</text>
-</svg>
-SVG
-    rsvg-convert --unlimited "$WORK/greeter-logo.svg" -o "$CHROOT/usr/share/orchard/greeter-logo.png" 2>/dev/null \
-        || cp "$CHROOT/usr/share/pixmaps/orchard-logo.png" "$CHROOT/usr/share/orchard/greeter-logo.png"
-
-    # GRUB theme background.
-    convert "$bg/orchard-dark.png" -resize 1920x1080 "$CHROOT/usr/share/orchard/grub-background.png"
+    in_chroot sh -c 'apt-get -y install --no-install-recommends -o Dpkg::Options::=--force-confnew /tmp/orchard-debs/*.deb'
+    rm -rf "$CHROOT/tmp/orchard-debs"
+    # Without a repository key the image has the packages but no apt source for
+    # them (a test build); say so in the build log.
+    [[ -f "$CHROOT/etc/apt/sources.list.d/orchard.sources" ]] \
+        || echo "NOTE: no Orchard repository key; installed systems will not get Orchard updates" >&2
 
     log "Running chroot configuration hook"
     cp "$HERE/hooks/configure-chroot.sh" "$CHROOT/tmp/configure-chroot.sh"
@@ -339,7 +288,7 @@ stage_iso() {
 
 stage base stage_base
 stage packages stage_packages
-stage themes stage_themes
+stage debs stage_debs
 stage config stage_config
 stage squashfs stage_squashfs
 stage iso stage_iso

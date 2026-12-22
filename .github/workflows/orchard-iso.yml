@@ -38,11 +38,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Shell syntax of the Orchard tools
         run: |
-          for f in orchard-os/overlay/usr/bin/* orchard-os/build-iso.sh orchard-os/hooks/*.sh; do
+          for f in orchard-os/overlay/usr/bin/* orchard-os/overlay/usr/lib/orchard/setup/* orchard-os/build-iso.sh \
+                   orchard-os/hooks/*.sh orchard-os/packaging/*.sh orchard-os/packaging/scripts/*/*; do
             head -1 "$f" | grep -q 'bash\|/sh' && bash -n "$f" && echo "ok $f"
           done
       - name: Python tools compile
-        run: python3 -m py_compile orchard-os/overlay/usr/lib/orchard/*.py orchard-os/test/*.py
+        run: python3 -m py_compile orchard-os/overlay/usr/lib/orchard/*.py orchard-os/test/*.py orchard-os/packaging/*.py
+      - name: Packaging tests (every Orchard file in exactly one package, apt repository)
+        run: python3 orchard-os/test/test_packaging.py
       - name: orchard-find and orchard-doctor tests
         run: python3 orchard-os/test/test_tools.py
       - name: Control Centre, shortcuts sheet and desktop layout tests
@@ -66,6 +69,8 @@ jobs:
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the Orchard package version counts the commits
 
       - name: Free disk space
         run: |
@@ -79,7 +84,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends debootstrap squashfs-tools xorriso \
             grub-pc-bin grub-efi-amd64-bin grub-common mtools dosfstools python3-pil \
-            librsvg2-bin imagemagick fonts-inter qemu-system-x86 qemu-utils ovmf python3-pexpect
+            librsvg2-bin imagemagick fonts-inter qemu-system-x86 qemu-utils ovmf python3-pexpect dpkg-dev
 
       - name: Enable KVM
         run: |
@@ -87,8 +92,22 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm || true
           ls -l /dev/kvm || true
 
+      - name: Orchard repository key (public part)
+        env:
+          KEY: ${{ secrets.ORCHARD_APT_SIGNING_KEY }}
+        run: |
+          # With the key, the image gets the Orchard apt source so installed
+          # systems receive Orchard updates. Without it, a test image without one.
+          if [ -n "$KEY" ]; then
+            printf '%s\n' "$KEY" | gpg --batch --import
+            gpg --export > "$RUNNER_TEMP/orchard-archive-keyring.gpg"
+          fi
+
       - name: Build ISO
-        run: sudo WORK=/mnt/orchard-build OUT="$PWD/out" ./orchard-os/build-iso.sh
+        run: |
+          key="$RUNNER_TEMP/orchard-archive-keyring.gpg"
+          [ -s "$key" ] || key=""
+          sudo WORK=/mnt/orchard-build OUT="$PWD/out" ORCHARD_KEYRING="$key" ./orchard-os/build-iso.sh
 
       - name: Free build space before tests
         run: |

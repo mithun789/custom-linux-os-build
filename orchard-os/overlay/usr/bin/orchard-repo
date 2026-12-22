@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Orchard OS package repository: Orchard's own tools (agent, Autopilot, Doctor,
+# desktop, themes) come from it as normal apt updates.
+#
+#   orchard-repo status    is the repository set up, and which Orchard packages are installed
+#   orchard-repo enable    add the repository's key and apt source, then refresh the package lists
+#   orchard-repo disable   remove the apt source (installed packages stay)
+#   orchard-repo adopt     install the Orchard packages on an Orchard OS 1.2 system
+#                          that was installed from an ISO (its tools were plain files)
+#
+# The same script works on any Ubuntu 24.04 machine (for example a Jetson with
+# JetPack 7). Set ORCHARD_REPO_URL to use a mirror.
+set -euo pipefail
+
+URL="${ORCHARD_REPO_URL:-https://mithun789.github.io/custom-linux-os-build/apt}"
+KEYRING=/usr/share/keyrings/orchard-archive-keyring.gpg
+SOURCES=/etc/apt/sources.list.d/orchard.sources
+CORE="orchard-ai orchard-system"
+DESKTOP="orchard-os"
+
+need_root() {
+    if [[ $EUID -ne 0 ]]; then
+        exec sudo "$0" "$@"
+    fi
+}
+
+series() { . /etc/os-release; echo "${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"; }
+
+status() {
+    if [[ -f $SOURCES ]]; then
+        echo "Orchard repository: on ($URL)"
+    else
+        echo "Orchard repository: off (turn it on with: sudo orchard-repo enable)"
+    fi
+    if [[ -f $KEYRING ]]; then
+        echo "Signing key: $(gpg --show-keys --with-colons "$KEYRING" 2>/dev/null | awk -F: '/^fpr/{print $10; exit}')"
+    fi
+    echo
+    dpkg-query -W -f '${db:Status-Abbrev} ${Package} ${Version}\n' 'orchard-*' 2>/dev/null \
+        | awk '$1 ~ /^ii/ {printf "  %-26s %s\n", $2, $3}' || true
+}
+
+enable() {
+    need_root enable "$@"
+    local s; s="$(series)"
+    if [[ "$s" != noble ]]; then
+        echo "The Orchard repository is built for Ubuntu 24.04 (noble); this system is '$s'." >&2
+        exit 1
+    fi
+    if [[ ! -s $KEYRING ]]; then
+        echo "Downloading the Orchard signing key from $URL"
+        local tmp; tmp="$(mktemp)"
+        curl -fsSL --proto '=https' "$URL/orchard-archive-keyring.gpg" -o "$tmp"
+        # A key file, not a web page.
+        if ! gpg --show-keys "$tmp" >/dev/null 2>&1; then
+            rm -f "$tmp"
+            echo "The download is not a signing key; nothing was changed." >&2
+            exit 1
+        fi
+        install -m 0644 "$tmp" "$KEYRING"
+        rm -f "$tmp"
+    fi
+    cat > "$SOURCES" <<EOF
+# Orchard OS packages: Orchard's own tools, updated like any other package.
+Types: deb
+URIs: $URL
+Suites: noble
+Components: main
+Signed-By: $KEYRING
+EOF
+    chmod 0644 "$SOURCES"
+    apt-get update -q 2>&1 | tail -3 || true
+    echo "The Orchard repository is on. Orchard updates now arrive through Orchard Autopilot."
+}
+
+disable() {
+    need_root disable "$@"
+    rm -f "$SOURCES"
+    echo "The Orchard repository is off. Installed Orchard packages stay, but get no more updates."
+}
+
+adopt() {
+    need_root adopt "$@"
+    [[ -f $SOURCES ]] || enable
+    if dpkg-query -W -f '${Status}' orchard-system 2>/dev/null | grep -q 'ok installed'; then
+        echo "The Orchard packages are already installed."
+        return 0
+    fi
+    local want="$CORE"
+    if command -v xfce4-session >/dev/null 2>&1; then
+        want="$DESKTOP"
+    fi
+    echo "Installing: $want"
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -o Dpkg::Options::=--force-confnew $want
+}
+
+case "${1:-status}" in
+    status) status ;;
+    enable) shift; enable "$@" ;;
+    disable) shift; disable "$@" ;;
+    adopt) shift; adopt "$@" ;;
+    -h|--help|help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) echo "unknown command: $1 (try: orchard-repo help)" >&2; exit 2 ;;
+esac

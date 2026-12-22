@@ -237,6 +237,9 @@ def test_live_and_install(iso, work, out, do_install):
             "live-autopilot-timers": "systemctl is-enabled orchard-autopilot.timer orchard-autopilot-boot-check.timer",
             "live-autopilot-needs-yes": "sudo orchard-autopilot apply </dev/null; test $? -eq 3",
             "live-autopilot-status": "orchard-autopilot status",
+            "live-orchard-packages": "dpkg-query -W -f '${Status}\\n' orchard-os orchard-live orchard-desktop orchard-ai "
+                                     "orchard-system orchard-themes | grep -vc 'install ok installed' | grep -qx 0",
+            "live-orchard-desktop-defaults": "grep -q WhiteSur-Light /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml",
         }
         for name, cmd in checks.items():
             record(name, vm.run(cmd) == 0)
@@ -323,6 +326,8 @@ def test_installed(disk, work, out):
                 f"installed-{fw}-autopilot-timer": "systemctl is-enabled orchard-autopilot.timer",
                 f"installed-{fw}-autopilot-boot-check": "echo orchard123 | sudo -S orchard-autopilot boot-check",
                 f"installed-{fw}-autopilot-plan": "orchard-autopilot plan --offline",
+                f"installed-{fw}-orchard-packages": "dpkg-query -W -f '${Status}' orchard-os | grep -q 'install ok installed'",
+                f"installed-{fw}-no-live-package": "! dpkg-query -W -f '${Status}' orchard-live 2>/dev/null | grep -q 'ok installed'",
             }
             for name, cmd in checks.items():
                 record(name, vm.run(cmd, timeout=180) == 0)

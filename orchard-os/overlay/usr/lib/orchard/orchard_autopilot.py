@@ -192,6 +192,8 @@ def build_plan(sim_text, uris_text="", flatpaks=None, reboot_now=False, release=
         "security_count": sum(1 for u in upgrades + new if u["security"]),
         "kernel": any(KERNEL.match(n) for n in names),
         "graphics": [n for n in names if GRAPHICS.match(n)],
+        # Orchard's own tools come from the Orchard apt repository as orchard-* packages.
+        "orchard_updates": [n for n in names if n.startswith("orchard-")],
         "download_bytes": parse_uris(uris_text) if uris_text else None,
         "flatpak": flatpaks or [],
         "reboot_needed_now": reboot_now,
@@ -205,6 +207,8 @@ def build_plan(sim_text, uris_text="", flatpaks=None, reboot_now=False, release=
         steps.append("Make a restore point (Timeshift snapshot of the system, not your files)")
     if plan["count"]:
         sec = f", {plan['security_count']} of them security fixes" if plan["security_count"] else ""
+        if plan["orchard_updates"]:
+            sec += f", {len(plan['orchard_updates'])} Orchard tool updates"
         steps.append(f"Install {plan['count']} package updates{sec} ({human_size(plan['download_bytes'])} to download)")
     if removals:
         steps.append(f"Remove {len(removals)} packages that are no longer needed: {', '.join(removals[:6])}")

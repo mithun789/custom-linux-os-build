@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# System-wide desktop defaults for Orchard OS. Run by the orchard-desktop
+# package (postinst) on install and on every update, so changed defaults reach
+# installed systems. Safe to run again. Per-user settings are applied at login
+# by orchard-session-setup.
+set -euo pipefail
+
+# ---- Desktop defaults (xfconf system files) ------------------------------
+python3 - <<'PY'
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+BASE = Path("/etc/xdg/xfce4/xfconf/xfce-perchannel-xml")
+BASE.mkdir(parents=True, exist_ok=True)
+
+def setprops(channel, props):
+    path = BASE / f"{channel}.xml"
+    if path.exists():
+        tree = ET.parse(path)
+        root = tree.getroot()
+    else:
+        root = ET.Element("channel", name=channel, version="1.0")
+        tree = ET.ElementTree(root)
+    for prop_path, typ, value in props:
+        node = root
+        parts = prop_path.strip("/").split("/")
+        for i, name in enumerate(parts):
+            child = next((c for c in node.findall("property") if c.get("name") == name), None)
+            if child is None:
+                child = ET.SubElement(node, "property", name=name, type="empty")
+            node = child
+        node.set("type", typ)
+        node.set("value", str(value))
+    ET.indent(tree)
+    tree.write(path, encoding="UTF-8", xml_declaration=True)
+
+setprops("xsettings", [
+    ("/Net/ThemeName", "string", "WhiteSur-Light"),
+    ("/Net/IconThemeName", "string", "WhiteSur"),
+    ("/Net/SoundThemeName", "string", "freedesktop"),
+    ("/Gtk/CursorThemeName", "string", "WhiteSur-cursors"),
+    ("/Gtk/CursorThemeSize", "int", 24),
+    ("/Gtk/FontName", "string", "Inter 10"),
+    ("/Gtk/MonospaceFontName", "string", "JetBrains Mono 10"),
+    ("/Gtk/DecorationLayout", "string", "close,minimize,maximize:"),
+    ("/Gtk/DialogsUseHeader", "bool", "true"),
+    ("/Xft/Antialias", "int", 1),
+    ("/Xft/Hinting", "int", 1),
+    ("/Xft/HintStyle", "string", "hintslight"),
+    ("/Xft/RGBA", "string", "rgb"),
+])
+setprops("xfwm4", [
+    ("/general/theme", "string", "WhiteSur-Light"),
+    ("/general/button_layout", "string", "CHM|"),
+    ("/general/title_alignment", "string", "center"),
+    ("/general/title_font", "string", "Inter Semi-Bold 10"),
+    # xfwm4 composites from the first frame, so the menu bar, its popups and the
+    # Welcome window are made with see-through corners. orchard-compositor hands
+    # over to picom (blur) where real OpenGL is available.
+    ("/general/use_compositing", "bool", "true"),
+    # Full-screen see-through windows (Launchpad) stay composited instead of black.
+    ("/general/unredirect_overlays", "bool", "false"),
+    ("/general/show_dock_shadow", "bool", "false"),
+    ("/general/show_frame_shadow", "bool", "true"),
+    ("/general/show_popup_shadow", "bool", "true"),
+    ("/general/placement_mode", "string", "center"),
+    ("/general/placement_ratio", "int", 100),
+    ("/general/workspace_count", "int", 2),
+    ("/general/cycle_preview", "bool", "true"),
+    ("/general/wrap_windows", "bool", "false"),
+])
+monitors = ["0", "Virtual-1", "Virtual1", "VGA-1", "VGA1", "HDMI-1", "HDMI1", "HDMI-A-1",
+            "DP-1", "DP1", "eDP-1", "eDP1", "LVDS-1", "LVDS1", "default", "Default", "XWAYLAND0"]
+desk = []
+for m in monitors:
+    for ws in range(4):
+        p = f"/backdrop/screen0/monitor{m}/workspace{ws}"
+        desk += [(f"{p}/last-image", "string", "/usr/share/backgrounds/orchard/orchard-light.png"),
+                 (f"{p}/image-style", "int", 5)]
+desk += [("/desktop-icons/file-icons/show-home", "bool", "false"),
+         ("/desktop-icons/file-icons/show-filesystem", "bool", "false"),
+         ("/desktop-icons/file-icons/show-trash", "bool", "true")]
+setprops("xfce4-desktop", desk)
+setprops("xfce4-notifyd", [
+    ("/theme", "string", "Default"),
+    ("/notify-location", "uint", 2),
+    ("/initial-opacity", "double", 0.95),
+])
+setprops("xfce4-session", [
+    ("/general/SaveOnExit", "bool", "false"),
+])
+setprops("thunar", [
+    ("/last-view", "string", "ThunarIconView"),
+    ("/misc-single-click", "bool", "false"),
+    ("/last-side-pane", "string", "ThunarShortcutsPane"),
+])
+PY
+
+# GTK defaults for apps started as root (installer, GParted) and outside XFCE.
+mkdir -p /etc/gtk-3.0
+cat > /etc/gtk-3.0/settings.ini <<'INI'
+[Settings]
+gtk-theme-name=WhiteSur-Light
+gtk-icon-theme-name=WhiteSur
+gtk-cursor-theme-name=WhiteSur-cursors
+gtk-font-name=Inter 10
+gtk-decoration-layout=close,minimize,maximize:
+INI
+grep -q QT_QPA_PLATFORMTHEME /etc/environment 2>/dev/null || echo 'QT_QPA_PLATFORMTHEME=gtk2' >> /etc/environment
+
+# ---- dconf system database (Plank dock, GTK4 apps) -----------------------
+dconf update 2>/dev/null || true
+
+# ---- Tidy the app menu: hide duplicates of apps Orchard OS replaces ----
+mkdir -p /usr/local/share/applications
+for f in xfce4-taskmanager org.gnome.SystemMonitor gnome-system-monitor-kde xfce4-about \
+         org.xfce.ristretto org.xfce.mousepad xfce4-web-browser xfce4-mail-reader galculator \
+         xfce4-file-manager xfce4-terminal-emulator debian-xterm debian-uxterm calamares \
+         xfce-settings-manager picom; do
+    src=/usr/share/applications/$f.desktop
+    [[ -f $src ]] || continue
+    { grep -v '^NoDisplay=' "$src"; } > "/usr/local/share/applications/$f.desktop"
+    sed -i '0,/^\[Desktop Entry\]/s//[Desktop Entry]\nNoDisplay=true/' "/usr/local/share/applications/$f.desktop"
+done
+update-desktop-database /usr/local/share/applications 2>/dev/null || true
+update-desktop-database /usr/share/applications 2>/dev/null || true
