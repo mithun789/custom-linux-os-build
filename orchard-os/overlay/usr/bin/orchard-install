@@ -58,6 +58,10 @@ done
 
 [[ $EUID -eq 0 ]] || die "run as root (sudo orchard-install ...)"
 [[ -n "$DISK" && -n "$USERNAME" && -n "$PASSWORD" ]] || usage 2
+if [[ ${#PASSWORD} -lt 8 ]]; then
+    echo "orchard-install: the password needs at least 8 characters" >&2
+    exit 2
+fi
 [[ -b "$DISK" ]] || die "$DISK is not a block device"
 [[ "$USERNAME" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "invalid user name: $USERNAME"
 [[ "$HOSTNAME_" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,62}$ ]] || die "invalid hostname: $HOSTNAME_"

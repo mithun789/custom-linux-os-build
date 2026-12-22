@@ -241,3 +241,30 @@ python3-pip
 espeak-ng
 sox
 ffmpeg
+
+# --- Typing in Sinhala and Tamil (IBus + m17n: Wijesekara, Singlish, Renganathan, Tamil99) ---
+ibus
+ibus-gtk3
+ibus-gtk4
+ibus-m17n
+m17n-db
+im-config
+fonts-noto-ui-core
+
+# --- Accessibility: screen reader and on-screen keyboard ---
+orca
+onboard
+speech-dispatcher-espeak-ng
+
+# --- Printers and scanners ---
+printer-driver-all
+hplip
+ipp-usb
+sane-airscan
+cups-browsed
+
+# --- Laptop power modes (Balanced, Power saver, Performance) ---
+power-profiles-daemon
+
+# --- Password rules: at least 8 characters ---
+libpam-pwquality

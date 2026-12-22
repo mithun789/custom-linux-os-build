@@ -30,3 +30,17 @@ current-workspace-only=false
 pinned-only=false
 auto-pinning=true
 dock-items=['00-install.dockitem', '01-files.dockitem', '02-launchpad.dockitem', '03-browser.dockitem', '04-terminal.dockitem', '05-code.dockitem', '06-texteditor.dockitem', '07-store.dockitem', '08-music.dockitem', '09-activity.dockitem', '10-orchard-ai.dockitem', '11-orchard-agent.dockitem', '12-settings.dockitem', '99-trash.dockitem']
+
+# Typing languages (IBus). Super+I switches; Super+Space stays Spotlight.
+[desktop/ibus/general]
+preload-engines=['xkb:us::eng', 'm17n:si:wijesekera', 'm17n:si:singlish', 'm17n:ta:lk-renganathan', 'm17n:ta:tamil99']
+engines-order=['xkb:us::eng', 'm17n:si:wijesekera', 'm17n:si:singlish', 'm17n:ta:lk-renganathan', 'm17n:ta:tamil99']
+use-system-keyboard-layout=true
+
+[desktop/ibus/general/hotkey]
+triggers=['<Super>i']
+
+# Ctrl+. and Ctrl+; are app shortcuts (VS Code quick fix); IBus emoji picker stays off them.
+[desktop/ibus/panel/emoji]
+hotkey=@as []
+unicode-hotkey=@as []

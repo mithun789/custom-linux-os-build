@@ -9,7 +9,10 @@ one click from the menu bar (or Super+S), without opening System Settings.
   orchard-control status [--json] print every setting
   orchard-control SETTING on|off|toggle
       SETTING is one of: wifi, bluetooth, dark, dnd, nightlight,
-      transparency, largetext, security (security fixes install by themselves)
+      transparency, largetext, screenreader, keyboard (on-screen keyboard),
+      security (security fixes install by themselves)
+  orchard-control power [next|balanced|power-saver|performance]
+  orchard-control typing [next|ENGINE]   typing language (English, Sinhala, Tamil)
 
 The command line works without a display for the settings that do not
 need one, so the panel and the tests share the same code.
@@ -133,6 +136,118 @@ def largetext_set(on):
     return xfconf_set("xsettings", "/Xft/DPI", "int", LARGE_DPI if on else NORMAL_DPI)
 
 
+AUTOSTART = Path.home() / ".config" / "autostart"
+
+
+def _autostart(name, command, on):
+    """Start an accessibility helper at every login (or stop doing so)."""
+    f = AUTOSTART / f"orchard-{name}.desktop"
+    if on:
+        AUTOSTART.mkdir(parents=True, exist_ok=True)
+        f.write_text(f"[Desktop Entry]\nType=Application\nName=Orchard {name}\nExec={command}\n"
+                     "NoDisplay=true\nX-GNOME-Autostart-enabled=true\n")
+    else:
+        f.unlink(missing_ok=True)
+
+
+def _running(proc):
+    return sh(["pgrep", "-x", proc])[0] == 0
+
+
+def screenreader_get():
+    if not shutil.which("orca"):
+        return None
+    return (AUTOSTART / "orchard-screenreader.desktop").exists() or _running("orca")
+
+
+def screenreader_set(on):
+    _autostart("screenreader", "orca --replace", on)
+    if on:
+        # Apps only talk to the screen reader when assistive technologies are on.
+        xfconf_set("xfce4-session", "/general/StartAssistiveTechnologies", "bool", "true")
+        subprocess.Popen(["orca", "--replace"], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    sh(["orca", "--quit"])
+    sh(["pkill", "-x", "orca"])
+    return True
+
+
+def keyboard_get():
+    if not shutil.which("onboard"):
+        return None
+    return (AUTOSTART / "orchard-keyboard.desktop").exists() or _running("onboard")
+
+
+def keyboard_set(on):
+    _autostart("keyboard", "onboard", on)
+    if on:
+        subprocess.Popen(["onboard"], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    sh(["pkill", "-x", "onboard"])
+    return True
+
+
+# ---- Settings with more than two values: get() -> str|None, set(value), next() ----
+
+POWER_LABELS = {"power-saver": "Power saver", "balanced": "Balanced", "performance": "Performance"}
+
+
+def power_profiles():
+    rc, out = sh(["powerprofilesctl", "list"])
+    if rc:
+        return []
+    found = re.findall(r"^\*?\s*(power-saver|balanced|performance):", out, re.M)
+    return [p for p in POWER_LABELS if p in found]
+
+
+def power_get():
+    rc, out = sh(["powerprofilesctl", "get"])
+    return out if rc == 0 and out in POWER_LABELS else None
+
+
+def power_set(value):
+    return sh(["powerprofilesctl", "set", value])[0] == 0
+
+
+TYPING_LABELS = {"xkb:us::eng": "English", "m17n:si:wijesekera": "Sinhala (Wijesekara)",
+                 "m17n:si:singlish": "Sinhala (Singlish)", "m17n:ta:lk-renganathan": "Tamil (Sri Lanka)",
+                 "m17n:ta:tamil99": "Tamil 99"}
+
+
+def typing_engines():
+    rc, out = sh(["gsettings", "get", "org.freedesktop.ibus.general", "preload-engines"])
+    found = re.findall(r"'([^']+)'", out) if rc == 0 else []
+    return found or (list(TYPING_LABELS) if shutil.which("ibus") else [])
+
+
+def typing_get():
+    if not shutil.which("ibus"):
+        return None
+    rc, out = sh(["ibus", "engine"])
+    return out if rc == 0 and out else None
+
+
+def typing_set(value):
+    return sh(["ibus", "engine", value])[0] == 0
+
+
+def _next(values, current):
+    if not values:
+        return None
+    return values[(values.index(current) + 1) % len(values)] if current in values else values[0]
+
+
+CHOICES = {
+    # key: (label, icon, get, set, values, label_of)
+    "power": ("Power mode", "power-profile-balanced-symbolic", power_get, power_set, power_profiles,
+              lambda v: POWER_LABELS.get(v, v)),
+    "typing": ("Typing", "input-keyboard-symbolic", typing_get, typing_set, typing_engines,
+               lambda v: TYPING_LABELS.get(v, v.split(":")[-1])),
+}
+
+
 AUTOPILOT_CONF = Path("/etc/orchard/autopilot.conf")
 
 
@@ -161,12 +276,19 @@ SETTINGS = {
     "nightlight": ("Night light", "night-light-symbolic", nightlight_get, nightlight_set),
     "transparency": ("Reduce transparency", "view-reveal-symbolic", transparency_get, transparency_set),
     "largetext": ("Larger text", "format-text-larger-symbolic", largetext_get, largetext_set),
+    "screenreader": ("Screen reader", "preferences-desktop-accessibility-symbolic", screenreader_get,
+                     screenreader_set),
+    "keyboard": ("On-screen keyboard", "input-keyboard-symbolic", keyboard_get, keyboard_set),
     "security": ("Security fixes", "security-high-symbolic", security_get, security_set),
 }
 
 
 def status():
     return {k: v[2]() for k, v in SETTINGS.items()}
+
+
+def choice_status():
+    return {k: v[2]() for k, v in CHOICES.items()}
 
 
 # ---- Volume and brightness ----
@@ -257,9 +379,12 @@ def gui():
             grid = Gtk.Grid(column_spacing=10, row_spacing=10, column_homogeneous=True)
             box.pack_start(grid, False, False, 0)
             self.tiles = {}
-            for i, (key, (label, icon, get, _set)) in enumerate(SETTINGS.items()):
+            keys = list(SETTINGS) + list(CHOICES)
+            cols = 3 if len(keys) > 8 else 2   # stays short enough for a 768-pixel screen
+            for i, key in enumerate(keys):
+                label, icon = (SETTINGS.get(key) or CHOICES[key])[:2]
                 tile = self._tile(key, label, icon)
-                grid.attach(tile, i % 2, i // 2, 1, 1)
+                grid.attach(tile, i % cols, i // cols, 1, 1)
             self.refresh()
 
             for name, icon, get, setter in (("Sound", "audio-volume-high-symbolic", volume_get, volume_set),
@@ -319,6 +444,20 @@ def gui():
             return b
 
         def refresh(self):
+            for key, value in choice_status().items():
+                b, sub, label = self.tiles[key]
+                ctx = b.get_style_context()
+                ctx.remove_class("off-na")
+                if value is None:
+                    sub.set_text("Not available")
+                    ctx.add_class("off-na")
+                    b.set_sensitive(False)
+                else:
+                    sub.set_text(CHOICES[key][5](value))
+                    ctx.remove_class("on")
+                    if value not in ("balanced", "xkb:us::eng"):   # highlighted when not the usual
+                        ctx.add_class("on")
+                b.get_accessible().set_name(f"{label}: {sub.get_text()}")
             for key, value in status().items():
                 b, sub, label = self.tiles[key]
                 ctx = b.get_style_context()
@@ -336,6 +475,10 @@ def gui():
             return False
 
         def _toggle(self, _b, key):
+            if key in CHOICES:
+                choose(key, "next")
+                GLib.timeout_add(400, self.refresh)
+                return
             get, setter = SETTINGS[key][2], SETTINGS[key][3]
             current = get()
             if current is None:
@@ -390,19 +533,52 @@ def gui():
     return 0
 
 
+def choose(key, want):
+    """Set a multi-value setting; want is a value or 'next'."""
+    _label, _icon, get, setter, values, _name = CHOICES[key]
+    current = get()
+    if current is None:
+        return None
+    options = values()
+    if want == "next":
+        want = _next(options, current)
+    if want not in options:
+        return False
+    return setter(want)
+
+
 def main(argv):
     if not argv:
         return gui()
+    if argv[0] in CHOICES:
+        label, _icon, get, _setter, values, name = CHOICES[argv[0]]
+        if len(argv) == 1:
+            v = get()
+            if v is None:
+                print(f"{label}: not available")
+                return 1
+            print(f"{label}: {name(v)} ({v}); choices: {', '.join(values())}")
+            return 0
+        r = choose(argv[0], argv[1])
+        if r is None:
+            print(f"{label} is not available on this computer.", file=sys.stderr)
+            return 1
+        if r is False:
+            print(f"{argv[1]} is not one of: {', '.join(values())}", file=sys.stderr)
+            return 2
+        return 0
     if argv[0] in ("-h", "--help"):
         print(__doc__)
         return 0
     if argv[0] == "status":
         st = status()
         if "--json" in argv:
-            print(json.dumps(st))
+            print(json.dumps({**st, **choice_status()}))
         else:
             for k, v in st.items():
                 print(f"{SETTINGS[k][0]:22s} {'n/a' if v is None else ('on' if v else 'off')}")
+            for k, v in choice_status().items():
+                print(f"{CHOICES[k][0]:22s} {'n/a' if v is None else CHOICES[k][5](v)}")
         return 0
     if argv[0] == "restore":
         # Called at login: put back the night light (xrandr forgets gamma).

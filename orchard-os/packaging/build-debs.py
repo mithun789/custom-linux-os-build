@@ -111,6 +111,7 @@ RULES = [
     ("orchard-system", "etc/default/earlyoom", None),
     ("orchard-system", "etc/modprobe.d/*", None),
     ("orchard-system", "etc/orchard/*", None),
+    ("orchard-system", "etc/security/*", None),
     # ---- branding
     ("orchard-branding", "usr/share/plymouth/*", None),
     ("orchard-branding", "usr/share/grub/*", None),
@@ -151,7 +152,8 @@ PACKAGES = {
                     "wmctrl", "libnotify-bin", "jq", "fonts-inter", "fonts-jetbrains-mono",
                     "xdg-user-dirs", "x11-xserver-utils"],
         "recommends": ["orchard-ai (= {v})", "orchard-system (= {v})", "lightdm", "slick-greeter",
-                       "qt5-style-plugins", "gnome-system-monitor", "xfce4-screenshooter"],
+                       "qt5-style-plugins", "gnome-system-monitor", "xfce4-screenshooter",
+                       "ibus", "ibus-m17n", "im-config", "orca", "onboard", "power-profiles-daemon"],
     },
     "orchard-ai": {
         "summary": "Orchard Agent, local AI model manager, voice assistant and Find Files",
@@ -162,7 +164,7 @@ PACKAGES = {
     "orchard-system": {
         "summary": "Orchard Autopilot updates, Doctor, Guard and restore points",
         "depends": ["python3", "timeshift"],
-        "recommends": ["unattended-upgrades", "earlyoom", "systemd-zram-generator", "clamav",
+        "recommends": ["unattended-upgrades", "libpam-pwquality", "earlyoom", "systemd-zram-generator", "clamav",
                        "clamav-freshclam", "auditd", "ufw", "zenity", "libnotify-bin", "flatpak"],
     },
     "orchard-identity": {

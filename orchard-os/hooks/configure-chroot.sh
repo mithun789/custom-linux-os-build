@@ -23,11 +23,14 @@ to the extent permitted by applicable law.
 LEGAL
 
 # ---- Locale ---------------------------------------------------------------
+# English, plus Sinhala and Tamil (Sri Lanka and India) so apps can show dates,
+# numbers and sorting in those languages.
+ORCHARD_LOCALES='^(en_US|en_GB|si_LK|ta_LK|ta_IN)\.UTF-8 '
 {
     echo "# Locales to generate. Uncomment a line and run 'sudo locale-gen'."
-    grep -v '^en_US.UTF-8 ' /usr/share/i18n/SUPPORTED | sed 's/^/# /'
+    grep -E "$ORCHARD_LOCALES" /usr/share/i18n/SUPPORTED
+    grep -vE "$ORCHARD_LOCALES" /usr/share/i18n/SUPPORTED | sed 's/^/# /'
 } > /etc/locale.gen.tmp
-sed -i '1a en_US.UTF-8 UTF-8' /etc/locale.gen.tmp
 mv /etc/locale.gen.tmp /etc/locale.gen
 locale-gen
 update-locale LANG=en_US.UTF-8
@@ -43,12 +46,16 @@ if command -v flatpak >/dev/null; then
         || echo "[hook] Flathub not reachable at build time. Users can enable it from the Welcome app."
 fi
 
+# ---- Typing in other languages ---------------------------------------------
+# IBus starts with the session (im-config), so Sinhala and Tamil work in every app.
+im-config -n ibus 2>/dev/null || true
+
 # ---- Services ---------------------------------------------------------------
 systemctl set-default graphical.target
 systemctl enable NetworkManager lightdm 2>/dev/null || true
 systemctl disable systemd-networkd 2>/dev/null || true
 # Security and memory services (Orchard's own timers are enabled by orchard-system).
-systemctl enable earlyoom auditd clamav-freshclam 2>/dev/null || true
+systemctl enable earlyoom auditd clamav-freshclam power-profiles-daemon cups ipp-usb 2>/dev/null || true
 # Firewall on: block incoming connections, allow outgoing.
 if [[ -f /etc/ufw/ufw.conf ]]; then
     sed -i 's/^ENABLED=.*/ENABLED=yes/' /etc/ufw/ufw.conf

@@ -33,7 +33,7 @@ Screenshots come from the automated QEMU test run.
 - **Orchard Agent 2.0** (`orchard-agent`, `Super+C`): an AI agent in the terminal that works like Claude Code. Answers stream in as they are written, each step shows as `⏺ Bash(...)` / `⏺ Update(file)` with a coloured diff, and a todo list tracks bigger jobs. It plans, runs commands, reads and edits files, writes and tests code, searches and reads the web, and checks the system's health (`os_health`) and pending updates (`os_updates`)
 - Approval modes: `ask` (default, every change needs your OK), `auto` (read-only commands run on their own), `plan` (`/plan` or `--plan`: it only looks around, then shows a plan for you to approve before it changes anything), `yolo` (all automatic, except the always-ask list such as `rm -rf /`, `dd` to disks, `curl | sh` and every system update). Each prompt offers *Yes*, *Yes and don't ask again for this command* or *No, and tell Orchard what to do instead*. `/undo` puts back the files the last turn changed. Sessions are saved (`-c` continues the last one, `/resume` picks one), `ORCHARD.md` files hold notes it always reads (`#note` adds one, `/init` writes one for a project), and `/compact` summarises a long chat. Small models (about 2B and under) get a shorter prompt and only the core tools, so they stay quick on a laptop CPU (`orchard-agent config small true|false` overrides it). Every prompt, tool call and decision is logged to `~/.local/share/orchard/agent/agent.log`
 - **Learns from experience**: after a job works it keeps a short lesson (what the problem was and what fixed it) and brings it up the next time a similar problem appears. `orchard-agent improve` (or `/improve`) looks at past sessions and suggests better settings, such as allowing a command you always approve or a smaller model after timeouts; nothing changes until you say yes
-- **Orchard Autopilot** (`orchard-autopilot`, Software updates in the Welcome app): self-updating with you in charge. A daily timer checks apt, Flatpak, new Ubuntu releases and new Orchard releases, and builds a plan with a risk rating (kernel, graphics drivers, removed core packages). Nothing installs until you press *Update now* or run `sudo orchard-autopilot apply`. It checks disk space, battery and package health first, makes a Timeshift restore point, installs, compares the system's health before and after, and checks again after the next restart. If something broke it tells you and `sudo orchard-autopilot rollback` goes back. High-risk plans stop for review. Ask Orchard Agent "update my system" and it reads the plan, explains it and asks before running it
+- **Orchard Autopilot** (`orchard-autopilot`, Software updates in the Welcome app): self-updating with you in charge. A daily timer checks apt (including Orchard's own packages), Flatpak, new Ubuntu releases and new Orchard releases, and builds a plan with a risk rating (kernel, graphics drivers, removed core packages). **Security fixes install by themselves once a day**, with a restore point first and a health check after (switch it off in Control Centre or with `sudo orchard-autopilot security-auto off`). Everything else waits until you press *Update now* or run `sudo orchard-autopilot apply`. It checks disk space, battery and package health first, makes a Timeshift restore point, installs, compares the system's health before and after, and checks again after the next restart. If something broke it tells you and `sudo orchard-autopilot rollback` goes back. High-risk plans stop for review. Ask Orchard Agent "update my system" and it reads the plan, explains it and asks before running it
 - Providers: **Ollama** on your PC (default, private), **Hugging Face**, **Groq**, **OpenRouter** (free models), **Google Gemini**, **Mistral**, or any OpenAI-compatible server (LM Studio, vLLM, llama.cpp). `orchard-agent key groq` stores a key, `orchard-agent use groq` switches
 - `orchard-ai`: installs Ollama with NVIDIA CUDA / AMD ROCm support (`orchard-ai repair` fixes a broken install), picks a model that fits your RAM and GPU (`orchard-ai recommend`), downloads current models (Qwen 3, Qwen 2.5 Coder, Llama 3.2, Phi-4 mini, Gemma 3, DeepSeek-R1) or any GGUF from Hugging Face (`orchard-ai pull hf.co/USER/REPO`), measures speed (`orchard-ai bench`)
 - **Ask AI** from anywhere: `Super+A`
@@ -41,6 +41,8 @@ Screenshots come from the automated QEMU test run.
 - The `ai`, `ai-models` and `jarvis` commands from earlier releases still work
 
 **Security and reliability**
+- **Secure Boot**: the ISO and installed systems boot through Ubuntu's Microsoft-signed shim and signed GRUB and kernel, so Secure Boot can stay on (also for Windows 11 dual boot)
+- **Orchard updates as packages**: Orchard's own tools (agent, Autopilot, Doctor, desktop, themes) are Debian packages from the signed Orchard apt repository, so fixes reach installed systems as normal updates (see [orchard-os/packaging](orchard-os/packaging/README.md))
 - **Orchard Doctor** (`orchard-doctor`, or Health check in the Welcome app): one read-only check of services, disk space, memory, updates and pending reboots, network, firewall and Guard alerts, journal errors, clock, graphics drivers, local AI and restore points, with a plain fix for each problem. `--explain` has the AI explain the report, `--fix` hands it to Orchard Agent (every change still asks first)
 - **Orchard Guard**: checks every 5 minutes for new listening ports, failed logins and sudo attempts, programs running from `/tmp` or `/dev/shm`, long CPU hogs (crypto miners), and changes to users, sudoers, SSH and services. Alerts show as desktop notifications and go to `/var/log/orchard/guard-alerts.log`
 - ClamAV antivirus with daily scans of Downloads and temp folders (`orchard-guard scan` for on-demand scans, ClamTk for a GUI)
@@ -53,6 +55,13 @@ Screenshots come from the automated QEMU test run.
 - Graphics: Intel, AMD and NVIDIA (Nouveau) out of the box with Mesa, VA-API video decoding and Vulkan. `orchard-drivers` installs the proprietary NVIDIA driver and optionally the CUDA toolkit; a notification tells you when an NVIDIA GPU needs it
 - Virtual machines: VirtualBox guest additions, VMware tools, QEMU/KVM (virtio, SPICE agent), Hyper-V tools
 - Network: Ethernet, Wi-Fi (linux-firmware, NetworkManager), Bluetooth, VPN (OpenVPN)
+- Printers and scanners: drivers for most printers (`printer-driver-all`, HP's `hplip`), driverless USB and network printers (`ipp-usb`) and scanners (`sane-airscan`)
+- Laptop power modes: Balanced, Power saver and Performance in Control Centre (`power-profiles-daemon`)
+- **NVIDIA Jetson Orin** (Orin Nano, Orin NX, AGX Orin) with JetPack 7.2: Orchard installs on top of NVIDIA's system with `orchard-jetson-setup` (below)
+
+**Languages and accessibility**
+- Type in **Sinhala** (Wijesekara and Singlish) and **Tamil** (Sri Lankan Renganathan and Tamil 99) in every app: `Super+I` switches, or the Typing tile in Control Centre. Sinhala and Tamil fonts and locales are included
+- Screen reader (Orca) and on-screen keyboard (Onboard), each one click in Control Centre, plus Larger text and Reduce transparency
 
 **Apps and system**
 - Visual Studio Code (from Microsoft's repository), LibreOffice Writer, Calc and Impress
@@ -67,10 +76,10 @@ Screenshots come from the automated QEMU test run.
 
 ## Install
 
-1. Download `orchard-os-1.1-amd64.iso` from [Releases](https://github.com/mithun789/custom-linux-os-build/releases), or build it (below).
+1. Download the newest `orchard-os-<version>-amd64.iso` from [Releases](https://github.com/mithun789/custom-linux-os-build/releases), or build it (below).
 2. Write it to a USB stick (4 GB or larger) with balenaEtcher, Rufus (DD mode), or:
    ```bash
-   sudo dd if=orchard-os-1.1-amd64.iso of=/dev/sdX bs=4M status=progress conv=fsync
+   sudo dd if=orchard-os-<version>-amd64.iso of=/dev/sdX bs=4M status=progress conv=fsync
    ```
 3. Boot from the USB stick. Pick **Try or Install Orchard OS**.
 4. Click **Install Orchard OS** in the Dock or the Welcome window and follow the steps.
@@ -82,12 +91,36 @@ Screenshots come from the automated QEMU test run.
 | Disk | 20 GB | 50 GB+ (models are 1-5 GB each) |
 | GPU | any (Intel, AMD, NVIDIA, VM) | NVIDIA with 6 GB+ VRAM for fast local AI |
 
-Turn off Secure Boot in the firmware settings; the ISO is not signed.
+Secure Boot can stay on. In the firmware's boot menu the installed system is listed as "ubuntu", because Ubuntu's signed GRUB looks for its files in that folder (Linux Mint does the same); the boot menu itself says Orchard OS. If you install the NVIDIA driver with Secure Boot on and a blue "Perform MOK management" screen appears at the next restart, choose *Enroll MOK* and type the password you set.
+
+Passwords need at least 8 characters.
+
+Already on Orchard OS 1.2? Switch its tools to the Orchard packages once, so they get updates:
+
+```bash
+curl -fsSLO https://mithun789.github.io/custom-linux-os-build/apt/orchard-repo
+sudo bash orchard-repo adopt
+```
+
+To use Secure Boot on a 1.2 install, run `sudo /usr/lib/orchard/boot/refresh-efi-boot --enable` after that, then turn Secure Boot on in the firmware.
+
+### NVIDIA Jetson Orin Nano
+
+There is no Jetson ISO: flash the Jetson with NVIDIA's JetPack 7.2 USB installer first (Ubuntu 24.04, the same base as Orchard OS), then on the Jetson:
+
+```bash
+curl -fsSLO https://mithun789.github.io/custom-linux-os-build/apt/orchard-jetson-setup
+sudo bash orchard-jetson-setup check
+sudo bash orchard-jetson-setup install            # AI and system tools
+sudo bash orchard-jetson-setup install --desktop  # also the Orchard desktop
+```
+
+It installs NVIDIA's CUDA libraries (`nvidia-jetpack`), the Orchard packages and Ollama, and picks a model for the Jetson's shared memory (`qwen3:4b` on an 8 GB Orin Nano). `orchard-jetson-setup ai-check` tells you whether Ollama uses the GPU. JetPack 6 (Ubuntu 22.04) is not supported.
 
 Scripted install (erases the whole disk):
 
 ```bash
-sudo orchard-install --disk /dev/sda --user alice --password 'secret' --hostname my-pc --timezone Europe/Berlin --yes
+sudo orchard-install --disk /dev/sda --user alice --password 'secret-pass' --hostname my-pc --timezone Europe/Berlin --yes
 ```
 
 ## Build the ISO
@@ -101,7 +134,7 @@ Full instructions, the layout of the build system and how to change things: [orc
 
 ## Tests
 
-`orchard-os/test/qemu-test.py` boots the ISO in QEMU on BIOS and UEFI, checks the live desktop and installer, installs to a virtual disk and boots the installed system. The GitHub Actions workflow `.github/workflows/orchard-iso.yml` runs unit tests for the Orchard tools (`orchard-os/test/test_tools.py`), the build, these tests and a full graphical install with Calamares, and publishes the ISO when you push a `v*` tag only after the graphical install passes. To re-test an ISO from an earlier run without rebuilding, start the workflow by hand with `iso_run_id` set to that run.
+`orchard-os/test/qemu-test.py` boots the ISO in QEMU on BIOS, UEFI and UEFI with Secure Boot, checks the live desktop and installer, installs to a virtual disk and boots the installed system (also with Secure Boot on). `.github/workflows/orchard-apt.yml` builds the Orchard packages, installs them on clean Ubuntu 24.04 (amd64, and arm64 with a pretend Jetson) and publishes the apt repository from `main`. The GitHub Actions workflow `.github/workflows/orchard-iso.yml` runs unit tests for the Orchard tools (`orchard-os/test/test_tools.py`), the build, these tests and a full graphical install with Calamares, and publishes the ISO when you push a `v*` tag only after the graphical install passes. To re-test an ISO from an earlier run without rebuilding, start the workflow by hand with `iso_run_id` set to that run.
 
 ## Earlier versions
 
