@@ -18,6 +18,7 @@ virt() { systemd-detect-virt 2>/dev/null || echo none; }
 show() {
     echo "Graphics:"; gpu_list | sed 's/^/  /'
     echo "Virtualization: $(virt)"
+    echo "Secure Boot: $(mokutil --sb-state 2>/dev/null | head -1 || echo unknown)"
     echo "Kernel driver in use:"
     lspci -k | grep -A3 -Ei 'vga|3d' | grep 'in use' | sed 's/^\s*/  /'
     if command -v nvidia-smi >/dev/null; then echo; nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv; fi
@@ -25,10 +26,22 @@ show() {
     ubuntu-drivers devices 2>/dev/null | grep -E 'driver|model' | sed 's/^/  /' || echo "  none needed"
 }
 
+# With Secure Boot on, a driver that had to be built on this computer (DKMS)
+# is signed with a local key, which the firmware learns at the next restart.
+secure_boot_note() {
+    mokutil --sb-state 2>/dev/null | grep -q 'SecureBoot enabled' || return 0
+    dkms status 2>/dev/null | grep -qi nvidia || return 0
+    echo
+    echo "Secure Boot is on. If a blue 'Perform MOK management' screen appears at the next"
+    echo "restart, choose 'Enroll MOK', then 'Continue', and type the password you were asked"
+    echo "for during this install. Without it the NVIDIA driver does not load."
+}
+
 install_drivers() {
     [[ $EUID -eq 0 ]] || exec sudo "$0" install
     apt-get update
     ubuntu-drivers install
+    secure_boot_note
     echo "Done. Restart the computer to use the new drivers."
 }
 
@@ -38,6 +51,7 @@ install_cuda() {
     apt-get update
     ubuntu-drivers install
     DEBIAN_FRONTEND=noninteractive apt-get install -y nvidia-cuda-toolkit
+    secure_boot_note
     echo "Done. Restart, then check with: nvidia-smi && nvcc --version"
     echo "Ollama uses the GPU automatically once the driver is loaded."
 }

@@ -96,6 +96,7 @@ RULES = [
     ("orchard-system", "usr/bin/orchard-repo", None),
     ("orchard-system", "usr/lib/orchard/orchard_autopilot.py", None),
     ("orchard-system", "usr/lib/orchard/orchard_doctor.py", None),
+    ("orchard-system", "usr/lib/orchard/boot/*", None),
     ("orchard-system", "usr/share/applications/orchard-autopilot.desktop", None),
     ("orchard-system", "usr/share/applications/orchard-doctor.desktop", None),
     ("orchard-system", "usr/share/applications/orchard-guard.desktop", None),
@@ -244,7 +245,8 @@ def copy_file(src, dst, rel):
     # Programs are executable; everything else (settings, data, desktop files) is not.
     if rel.startswith(("usr/bin/", "usr/sbin/", "etc/update-motd.d/")):
         mode = 0o755
-    elif rel.startswith("usr/lib/orchard/") and rel.count("/") == 3:
+    elif rel.startswith(("usr/lib/orchard/boot/", "usr/lib/orchard/setup/")) or (
+            rel.startswith("usr/lib/orchard/") and rel.count("/") == 3):
         mode = 0o755  # the Orchard programs and modules, as the ISO always had them
     else:
         mode = 0o755 if os.stat(src).st_mode & 0o111 else 0o644

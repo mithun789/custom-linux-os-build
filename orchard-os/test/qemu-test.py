@@ -7,9 +7,10 @@ through the QEMU monitor.
 
 Tests:
   iso-menu    ISO boots through GRUB on BIOS and UEFI (menu shows on serial)
+  secureboot  ISO boots with Secure Boot on (shim, signed GRUB and kernel) to a login
   live        live session reaches the desktop (xfdesktop, plank, panel run)
   install     orchard-install writes the system to a virtual disk
-  installed   installed disk boots on BIOS and UEFI to the login screen
+  installed   installed disk boots on BIOS, UEFI and UEFI with Secure Boot to the login screen
   gui-install graphical installer (Calamares): erase disk, create user,
               install, then boot the installed disk and log in
   ui          screenshot tour: desktop and every Orchard window, light and
@@ -38,6 +39,11 @@ OVMF_CODE = next((p for p in ["/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/OVM
                   if os.path.exists(p)), None)
 OVMF_VARS = next((p for p in ["/usr/share/OVMF/OVMF_VARS_4M.fd", "/usr/share/OVMF/OVMF_VARS.fd"]
                   if os.path.exists(p)), None)
+# Secure Boot firmware with Microsoft's keys enrolled (Secure Boot on, enforcing).
+OVMF_SB_CODE = next((p for p in ["/usr/share/OVMF/OVMF_CODE_4M.secboot.fd", "/usr/share/OVMF/OVMF_CODE.secboot.fd"]
+                     if os.path.exists(p)), None)
+OVMF_SB_VARS = next((p for p in ["/usr/share/OVMF/OVMF_VARS_4M.ms.fd", "/usr/share/OVMF/OVMF_VARS.ms.fd"]
+                     if os.path.exists(p)), None)
 
 RESULTS = []
 
@@ -54,20 +60,28 @@ def record(name, ok, detail=""):
 
 class VM:
     def __init__(self, workdir, name, disk=None, iso=None, uefi=False, kernel=None,
-                 initrd=None, append=None, mem=4096, logfile=None):
+                 initrd=None, append=None, mem=4096, logfile=None, secureboot=False, allow_reboot=False):
         self.workdir = Path(workdir)
         self.name = name
         self.mon_path = str(self.workdir / f"{name}.mon")
         args = ["qemu-system-x86_64", "-m", str(mem), "-smp", "4",
                 "-display", "none", "-vga", "std",
                 "-serial", "stdio", "-monitor", f"unix:{self.mon_path},server,nowait",
-                "-netdev", "user,id=n0", "-device", "virtio-net-pci,netdev=n0",
-                "-no-reboot"]
+                "-netdev", "user,id=n0", "-device", "virtio-net-pci,netdev=n0"]
+        if not allow_reboot:
+            args += ["-no-reboot"]
         if KVM:
             args += ["-enable-kvm", "-cpu", "host"]
         else:
             args += ["-accel", "tcg,thread=multi", "-cpu", "max"]
-        if uefi:
+        if secureboot:
+            # Secure Boot needs the q35 machine with SMM and the secure flash.
+            vars_copy = self.workdir / f"{name}-vars.fd"
+            shutil.copy(OVMF_SB_VARS, vars_copy)
+            args += ["-machine", "q35,smm=on", "-global", "driver=cfi.pflash01,property=secure,value=on",
+                     "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={OVMF_SB_CODE}",
+                     "-drive", f"if=pflash,format=raw,unit=1,file={vars_copy}"]
+        elif uefi:
             vars_copy = self.workdir / f"{name}-vars.fd"
             shutil.copy(OVMF_VARS, vars_copy)
             args += ["-drive", f"if=pflash,format=raw,readonly=on,file={OVMF_CODE}",
@@ -176,6 +190,37 @@ def test_iso_menu(iso, work, out):
             record(f"iso-menu-{fw}", False, "GRUB menu not seen on serial")
         finally:
             vm.kill()
+
+
+SB_CHECK = "mokutil --sb-state 2>&1 | tee /dev/stderr | grep -q 'SecureBoot enabled'"
+
+
+def test_secureboot_iso(iso, work, out):
+    """The ISO starts with Secure Boot on: shim, signed GRUB, signed kernel, then the live system."""
+    if not (OVMF_SB_CODE and OVMF_SB_VARS):
+        record("iso-secureboot", False, "Secure Boot OVMF firmware not installed")
+        return
+    vm = VM(work, "isosb", iso=iso, secureboot=True)
+    try:
+        vm.expect(r"Try or Install Orchard OS", 240)
+        time.sleep(3)
+        vm.screenshot(out / "iso-grub-secureboot.png")
+        record("iso-menu-secureboot", True, "shim and signed GRUB started with Secure Boot on")
+        # Third entry: text console on the serial port.
+        for _ in range(2):
+            vm.child.send("\x1b[B")
+            time.sleep(1)
+        vm.child.send("\r")
+        login(vm, "orchard", "", timeout=900)
+        record("iso-secureboot-kernel", True, "signed kernel booted to a login")
+        record("iso-secureboot-state", vm.run(SB_CHECK) == 0, "mokutil reports Secure Boot enabled")
+        vm.send("sudo poweroff")
+        time.sleep(5)
+    except pexpect.TIMEOUT as exc:
+        vm.screenshot(out / "iso-secureboot-timeout.png")
+        record("iso-secureboot", False, f"timeout: {str(exc).splitlines()[0]}")
+    finally:
+        vm.kill()
 
 
 def test_live_and_install(iso, work, out, do_install):
@@ -303,11 +348,16 @@ def test_live_and_install(iso, work, out, do_install):
 
 
 def test_installed(disk, work, out):
-    for fw in ("bios", "uefi"):
+    for fw in ("bios", "uefi", "secureboot"):
         if fw == "uefi" and not OVMF_CODE:
             record("installed-uefi", False, "OVMF not installed")
             continue
-        vm = VM(work, f"installed-{fw}", disk=str(disk), uefi=(fw == "uefi"))
+        if fw == "secureboot" and not (OVMF_SB_CODE and OVMF_SB_VARS):
+            record("installed-secureboot", False, "Secure Boot OVMF firmware not installed")
+            continue
+        # On UEFI, shim's fallback may add a boot entry and restart once.
+        vm = VM(work, f"installed-{fw}", disk=str(disk), uefi=(fw == "uefi"), secureboot=(fw == "secureboot"),
+                allow_reboot=(fw != "bios"))
         try:
             login(vm, "tester", "orchard123", timeout=900)
             record(f"installed-boot-{fw}", True)
@@ -327,8 +377,12 @@ def test_installed(disk, work, out):
                 f"installed-{fw}-autopilot-boot-check": "echo orchard123 | sudo -S orchard-autopilot boot-check",
                 f"installed-{fw}-autopilot-plan": "orchard-autopilot plan --offline",
                 f"installed-{fw}-orchard-packages": "dpkg-query -W -f '${Status}' orchard-os | grep -q 'install ok installed'",
+                f"installed-{fw}-signed-boot-files": "echo orchard123 | sudo -S test -f /boot/efi/EFI/ubuntu/shimx64.efi -a "
+                                                      "-f /boot/efi/EFI/BOOT/BOOTX64.EFI",
                 f"installed-{fw}-no-live-package": "! dpkg-query -W -f '${Status}' orchard-live 2>/dev/null | grep -q 'ok installed'",
             }
+            if fw == "secureboot":
+                checks[f"installed-{fw}-state"] = SB_CHECK
             for name, cmd in checks.items():
                 record(name, vm.run(cmd, timeout=180) == 0)
             vm.run("systemctl --failed --no-legend | tee /dev/stderr | wc -l")
@@ -585,6 +639,8 @@ def main():
 
     if "iso-menu" in tests:
         test_iso_menu(iso, work, out)
+    if "secureboot" in tests:
+        test_secureboot_iso(iso, work, out)
     disk = work / "disk.qcow2"
     if "live" in tests or "install" in tests:
         disk = test_live_and_install(iso, work, out, "install" in tests)

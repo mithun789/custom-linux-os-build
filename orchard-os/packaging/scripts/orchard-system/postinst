@@ -20,3 +20,7 @@ if [ "$1" = configure ]; then
         sysctl -q --system >/dev/null 2>&1 || true
     fi
 fi
+if [ "$1" = triggered ]; then
+    # shim-signed or grub-efi-amd64-signed was updated: refresh the boot files.
+    /usr/lib/orchard/boot/refresh-efi-boot || true
+fi

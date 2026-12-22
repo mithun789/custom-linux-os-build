@@ -214,14 +214,18 @@ fi
 step "Building the initial ramdisk"
 in_target update-initramfs -c -k all >/dev/null 2>&1 || in_target update-initramfs -u -k all
 
-step "Installing the boot loader (BIOS + UEFI)"
+step "Installing the boot loader (BIOS + UEFI with Secure Boot)"
 in_target grub-install --target=i386-pc --recheck "$DISK"
-if [[ -d /sys/firmware/efi ]]; then
-    in_target grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=orchard --recheck
-fi
-# Fallback path so the disk also boots on UEFI firmware without an NVRAM entry.
-in_target grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=orchard \
-    --removable --no-nvram --recheck
+# UEFI: Ubuntu's signed shim and GRUB, so Secure Boot can stay on. The signed
+# GRUB reads its settings from EFI/ubuntu, so that folder keeps its name.
+nvram=(--no-nvram)
+[[ -d /sys/firmware/efi ]] && nvram=()
+in_target /usr/lib/orchard/boot/grub-install-sb --target=x86_64-efi --efi-directory=/boot/efi \
+    --bootloader-id=ubuntu "${nvram[@]}" --recheck
+# Fallback path (EFI/BOOT/BOOTX64.EFI) so the disk also boots on UEFI firmware
+# without an NVRAM entry.
+in_target /usr/lib/orchard/boot/grub-install-sb --target=x86_64-efi --efi-directory=/boot/efi \
+    --bootloader-id=ubuntu --removable --no-nvram --recheck
 in_target update-grub
 
 sync

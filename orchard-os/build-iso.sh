@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Orchard OS ISO builder.
 #
-# Builds a bootable, installable live ISO (BIOS + UEFI, USB-hybrid) based on
-# Ubuntu 24.04 LTS with a macOS-style XFCE desktop.
+# Builds a bootable, installable live ISO (BIOS + UEFI with Secure Boot,
+# USB-hybrid) based on Ubuntu 24.04 LTS with a macOS-style XFCE desktop.
 #
 # Usage: sudo ./build-iso.sh [--work DIR] [--out DIR] [--clean] [--from STAGE]
 #
@@ -18,9 +18,9 @@
 # build resumes where it stopped. Use --from STAGE to force a rerun from a stage.
 #
 # Host requirements (Ubuntu/Debian):
-#   apt-get install debootstrap squashfs-tools xorriso grub-pc-bin \
-#     grub-efi-amd64-bin grub-common mtools dosfstools git python3-pil librsvg2-bin \
-#     imagemagick fonts-inter dpkg-dev
+#   apt-get install debootstrap squashfs-tools xorriso mtools dosfstools git \
+#     python3-pil librsvg2-bin imagemagick fonts-inter dpkg-dev
+# (GRUB, shim and the boot files come from the image, not from the build host.)
 
 set -euo pipefail
 
@@ -265,23 +265,70 @@ stage_squashfs() {
 }
 
 # ----------------------------------------------------------------- iso
+# Boot loaders come from the image itself, so the ISO and the installed system
+# use the same versions:
+#   UEFI: Ubuntu's Microsoft-signed shim, Canonical-signed GRUB (the CD build,
+#         which finds /.disk/info and reads /boot/grub/grub.cfg) and MOK manager,
+#         so the ISO starts with Secure Boot on.
+#   BIOS: GRUB El Torito image, with an MBR for USB sticks (isohybrid).
+efi_file() {  # first existing file among the arguments, relative to the image
+    local f
+    for f in "$@"; do [[ -f "$CHROOT$f" ]] && { echo "$CHROOT$f"; return 0; }; done
+    echo "missing in the image: $*" >&2
+    return 1
+}
+
 stage_iso() {
     cp "$HERE/config/grub-live.cfg" "$ISODIR/boot/grub/grub.cfg"
     sed -i "s/@VERSION@/$ORCHARD_VERSION/g" "$ISODIR/boot/grub/grub.cfg"
     mkdir -p "$ISODIR/boot/grub/themes/orchard"
     cp "$CHROOT/usr/share/orchard/grub-background.png" "$ISODIR/boot/grub/themes/orchard/background.png"
     cp "$HERE/overlay/usr/share/grub/themes/orchard/theme.txt" "$ISODIR/boot/grub/themes/orchard/theme.txt"
-    if [[ -f /usr/share/grub/unicode.pf2 ]]; then
-        cp /usr/share/grub/unicode.pf2 "$ISODIR/boot/grub/unicode.pf2"
-    fi
+    cp "$(efi_file /usr/share/grub/unicode.pf2)" "$ISODIR/boot/grub/unicode.pf2"
 
-    (cd "$ISODIR" && find . -type f ! -name md5sum.txt ! -path './boot/grub/*' -print0 \
+    # ---- UEFI (Secure Boot)
+    local shim mm grubcd efiimg="$WORK/efi.img"
+    shim="$(efi_file /usr/lib/shim/shimx64.efi.signed.latest /usr/lib/shim/shimx64.efi.signed)"
+    mm="$(efi_file /usr/lib/shim/mmx64.efi.signed /usr/lib/shim/mmx64.efi)"
+    grubcd="$(efi_file /usr/lib/grub/x86_64-efi-signed/gcdx64.efi.signed)"
+    mkdir -p "$ISODIR/EFI/boot"
+    cp "$shim" "$ISODIR/EFI/boot/bootx64.efi"
+    cp "$mm" "$ISODIR/EFI/boot/mmx64.efi"
+    cp "$grubcd" "$ISODIR/EFI/boot/grubx64.efi"
+    rm -f "$efiimg"
+    mkfs.vfat -C -n ORCHARD_EFI "$efiimg" 8192 >/dev/null
+    mmd -i "$efiimg" ::/EFI ::/EFI/boot
+    mcopy -i "$efiimg" "$ISODIR/EFI/boot/bootx64.efi" "$ISODIR/EFI/boot/mmx64.efi" \
+        "$ISODIR/EFI/boot/grubx64.efi" ::/EFI/boot/
+
+    # ---- BIOS
+    mkdir -p "$ISODIR/boot/grub/i386-pc"
+    cp "$CHROOT"/usr/lib/grub/i386-pc/*.mod "$CHROOT"/usr/lib/grub/i386-pc/*.lst "$ISODIR/boot/grub/i386-pc/"
+    in_chroot grub-mkimage -O i386-pc-eltorito -d /usr/lib/grub/i386-pc -p /boot/grub \
+        -o /tmp/eltorito.img biosdisk iso9660 part_msdos part_gpt normal search configfile
+    mv "$CHROOT/tmp/eltorito.img" "$ISODIR/boot/grub/i386-pc/eltorito.img"
+    cp "$CHROOT/usr/lib/grub/i386-pc/boot_hybrid.img" "$WORK/boot_hybrid.img"
+
+    (cd "$ISODIR" && find . -type f ! -name md5sum.txt ! -path './boot/grub/*' ! -path './EFI/*' -print0 \
         | xargs -0 md5sum > md5sum.txt)
 
     local iso="$OUT/orchard-os-$ORCHARD_VERSION-amd64.iso"
-    grub-mkrescue -o "$iso" "$ISODIR" \
-        --compress=xz \
-        -- -volid "ORCHARD_OS"
+    rm -f "$iso"
+    xorriso -as mkisofs \
+        -r -J -joliet-long -iso-level 3 \
+        -V "ORCHARD_OS" \
+        -o "$iso" \
+        --grub2-mbr "$WORK/boot_hybrid.img" \
+        -partition_offset 16 \
+        --mbr-force-bootable \
+        -append_partition 2 0xef "$efiimg" \
+        -appended_part_as_gpt \
+        -iso_mbr_part_type a2a0d0ebe5b9334487c068b6b72699c7 \
+        -c boot/boot.cat \
+        -b boot/grub/i386-pc/eltorito.img -no-emul-boot -boot-load-size 4 -boot-info-table --grub2-boot-info \
+        -eltorito-alt-boot \
+        -e --interval:appended_partition_2:all:: -no-emul-boot \
+        "$ISODIR"
     (cd "$OUT" && sha256sum "$(basename "$iso")" > "$(basename "$iso").sha256")
     log "ISO ready: $iso ($(du -h "$iso" | cut -f1))"
 }

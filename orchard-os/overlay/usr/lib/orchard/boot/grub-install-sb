@@ -1,0 +1,16 @@
+#!/bin/sh
+# grub-install for the Orchard OS installer (Calamares runs it in the new system).
+# On UEFI it always installs the Secure Boot chain: Ubuntu's Microsoft-signed
+# shim, Canonical-signed GRUB and MOK manager, so Secure Boot can stay on. The
+# signed GRUB reads its settings from EFI/ubuntu, so the folder keeps that name
+# (as on Linux Mint and Zorin OS); the boot menu itself says Orchard OS.
+set -e
+case " $* " in
+    *" --target=x86_64-efi "*)
+        if [ -e /usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed ] && ls /usr/lib/shim/shimx64.efi.signed* >/dev/null 2>&1; then
+            exec grub-install --uefi-secure-boot "$@"
+        fi
+        echo "orchard: signed shim or GRUB missing; installing GRUB without Secure Boot support" >&2
+        ;;
+esac
+exec grub-install "$@"

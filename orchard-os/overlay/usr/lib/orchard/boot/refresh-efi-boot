@@ -1,0 +1,34 @@
+#!/bin/sh
+# Keep the Secure Boot files on the EFI system partition up to date.
+#
+# Ubuntu's shim-signed and grub-efi-amd64-signed packages only reinstall the
+# boot files when grub-efi-amd64 is installed, which Orchard OS does not use.
+# Old boot files would stop booting once the firmware revokes them, so
+# orchard-system runs this whenever either package is updated (dpkg trigger).
+#
+#   refresh-efi-boot           update EFI/ubuntu and EFI/BOOT if Orchard installed them
+#   refresh-efi-boot --enable  move an Orchard OS 1.2 install (unsigned EFI/orchard)
+#                              to the Secure Boot chain and add a firmware boot entry
+set -e
+ESP=/boot/efi
+ENABLE=0
+[ "${1:-}" = "--enable" ] && ENABLE=1
+
+[ -d /sys/firmware/efi ] || [ "$ENABLE" = 0 ] || { echo "This computer did not start in UEFI mode."; exit 1; }
+mountpoint -q "$ESP" 2>/dev/null || { [ "$ENABLE" = 1 ] && echo "$ESP is not mounted." >&2; exit 0; }
+[ -e /usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed ] || exit 0
+if [ "$ENABLE" = 0 ] && [ ! -e "$ESP/EFI/ubuntu/shimx64.efi" ]; then
+    exit 0  # not installed by Orchard with Secure Boot support; leave it alone
+fi
+# In a chroot (image build, installer) there is nothing to refresh.
+if [ "$(stat -c %d:%i /)" != "$(stat -c %d:%i /proc/1/root/. 2>/dev/null)" ]; then
+    exit 0
+fi
+args="--target=x86_64-efi --efi-directory=$ESP --bootloader-id=ubuntu --uefi-secure-boot"
+if [ "$ENABLE" = 1 ]; then
+    grub-install $args
+    update-grub
+    echo "Secure Boot boot files are installed. You can turn Secure Boot on in the firmware settings."
+else
+    grub-install $args --no-nvram >/dev/null 2>&1 || echo "orchard: could not refresh the EFI boot files" >&2
+fi

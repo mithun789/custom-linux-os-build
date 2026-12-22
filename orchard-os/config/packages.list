@@ -35,6 +35,10 @@ grub-common
 grub2-common
 grub-pc-bin
 grub-efi-amd64-bin
+# Secure Boot: Microsoft-signed shim, Canonical-signed GRUB, MOK manager.
+grub-efi-amd64-signed
+shim-signed
+mokutil
 efibootmgr
 os-prober
 plymouth
