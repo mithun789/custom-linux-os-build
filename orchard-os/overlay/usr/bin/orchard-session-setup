@@ -89,13 +89,25 @@ if [[ "$(cat "$state/setup-version" 2>/dev/null)" != "$VERSION" ]]; then
     n do-slideout bool true
 
     echo "$VERSION" > "$state/setup-version"
-    # Restart the dock so it picks up the per-user theme colors.
-    pkill -x plank && (sleep 1; setsid plank >/dev/null 2>&1 &)
+    # Restart the dock so it picks up the per-user theme colors. Wait for the old
+    # dock to exit first: plank allows one copy, so a new one started while the
+    # old one is still closing (slow machines, VMs) quits at once and leaves no dock.
+    if pkill -x plank; then
+        (
+            for _ in $(seq 100); do pgrep -x plank >/dev/null || break; sleep 0.2; done
+            setsid plank >/dev/null 2>&1 &
+        )
+    fi
 fi
 
-# Make sure the menu bar is up once login has settled (it is the only way to the
-# Control Centre, clock and notifications); start it if it is not.
-( sleep 30; pgrep -x xfce4-panel >/dev/null || setsid xfce4-panel >/dev/null 2>&1 ) &
+# Make sure the menu bar and the dock are up once login has settled (the menu bar
+# is the only way to the Control Centre, clock and notifications); start either
+# one if it is not running.
+(
+    sleep 30
+    pgrep -x xfce4-panel >/dev/null || setsid xfce4-panel >/dev/null 2>&1 &
+    pgrep -x plank >/dev/null || setsid plank >/dev/null 2>&1 &
+) &
 
 # Night light is applied through the screen's colour ramp, which X forgets at login.
 orchard-control restore >/dev/null 2>&1 || true
