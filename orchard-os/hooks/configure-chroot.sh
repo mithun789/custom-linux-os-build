@@ -25,7 +25,8 @@ LEGAL
 # ---- Locale ---------------------------------------------------------------
 # English, plus Sinhala and Tamil (Sri Lanka and India) so apps can show dates,
 # numbers and sorting in those languages.
-ORCHARD_LOCALES='^(en_US|en_GB|si_LK|ta_LK|ta_IN)\.UTF-8 '
+# (SUPPORTED lists English as en_US.UTF-8 but Sinhala and Tamil as si_LK, ta_LK, ta_IN.)
+ORCHARD_LOCALES='^(en_US\.UTF-8|en_GB\.UTF-8|si_LK|ta_LK|ta_IN) UTF-8$'
 {
     echo "# Locales to generate. Uncomment a line and run 'sudo locale-gen'."
     grep -E "$ORCHARD_LOCALES" /usr/share/i18n/SUPPORTED
