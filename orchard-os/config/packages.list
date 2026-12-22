@@ -35,6 +35,10 @@ grub-common
 grub2-common
 grub-pc-bin
 grub-efi-amd64-bin
+# Secure Boot: Microsoft-signed shim, Canonical-signed GRUB, MOK manager.
+grub-efi-amd64-signed
+shim-signed
+mokutil
 efibootmgr
 os-prober
 plymouth
@@ -228,6 +232,8 @@ auditd
 
 # --- Restore points ---
 timeshift
+# Security fixes engine; Orchard Autopilot runs it with a restore point.
+unattended-upgrades
 
 # --- AI agent and voice assistant runtime ---
 python3-venv
@@ -235,3 +241,30 @@ python3-pip
 espeak-ng
 sox
 ffmpeg
+
+# --- Typing in Sinhala and Tamil (IBus + m17n: Wijesekara, Singlish, Renganathan, Tamil99) ---
+ibus
+ibus-gtk3
+ibus-gtk4
+ibus-m17n
+m17n-db
+im-config
+fonts-noto-ui-core
+
+# --- Accessibility: screen reader and on-screen keyboard ---
+orca
+onboard
+speech-dispatcher-espeak-ng
+
+# --- Printers and scanners ---
+printer-driver-all
+hplip
+ipp-usb
+sane-airscan
+cups-browsed
+
+# --- Laptop power modes (Balanced, Power saver, Performance) ---
+power-profiles-daemon
+
+# --- Password rules: at least 8 characters ---
+libpam-pwquality

@@ -1,19 +1,26 @@
 #!/usr/bin/env bash
 # Orchard OS ISO builder.
 #
-# Builds a bootable, installable live ISO (BIOS + UEFI, USB-hybrid) based on
-# Ubuntu 24.04 LTS with a macOS-style XFCE desktop.
+# Builds a bootable, installable live ISO (BIOS + UEFI with Secure Boot,
+# USB-hybrid) based on Ubuntu 24.04 LTS with a macOS-style XFCE desktop.
 #
 # Usage: sudo ./build-iso.sh [--work DIR] [--out DIR] [--clean] [--from STAGE]
 #
-# Stages: base packages themes config squashfs iso
+# Stages: base packages debs config squashfs iso
+#
+# Orchard's own tools, settings and artwork are built into .deb packages
+# (packaging/build-debs.py) and installed into the image, the same packages
+# the Orchard apt repository serves to installed systems.
+#   ORCHARD_PKG_VERSION  package version (default: ORCHARD_VERSION.<commit count>)
+#   ORCHARD_KEYRING      public key of the Orchard repository; when set, the
+#                        image gets orchard-archive-keyring and the apt source
 # Each finished stage leaves a marker in $WORK/.done-<stage>, so a failed
 # build resumes where it stopped. Use --from STAGE to force a rerun from a stage.
 #
 # Host requirements (Ubuntu/Debian):
-#   apt-get install debootstrap squashfs-tools xorriso grub-pc-bin \
-#     grub-efi-amd64-bin grub-common mtools dosfstools git python3-pil librsvg2-bin \
-#     imagemagick fonts-inter
+#   apt-get install debootstrap squashfs-tools xorriso mtools dosfstools git \
+#     python3-pil librsvg2-bin imagemagick fonts-inter dpkg-dev
+# (GRUB, shim and the boot files come from the image, not from the build host.)
 
 set -euo pipefail
 
@@ -42,7 +49,7 @@ done
 CHROOT="$WORK/chroot"
 ISODIR="$WORK/iso"
 SRC="$WORK/src"
-STAGES=(base packages themes config squashfs iso)
+STAGES=(base packages debs config squashfs iso)
 
 log() { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
 
@@ -137,35 +144,14 @@ EOF
     in_chroot apt-get clean
 }
 
-# -------------------------------------------------------------- themes
-fetch_repo() {
-    local name="$1" url="$2" rev="$3"
-    if [[ ! -d "$SRC/$name/.git" ]]; then
-        git clone --filter=blob:none "$url" "$SRC/$name"
-    fi
-    git -C "$SRC/$name" fetch -q --depth 1 origin "$rev" || true
-    git -C "$SRC/$name" checkout -q "$rev"
-}
-
-stage_themes() {
-    fetch_repo WhiteSur-gtk-theme  https://github.com/vinceliuice/WhiteSur-gtk-theme.git  "$WHITESUR_GTK_REV"
-    fetch_repo WhiteSur-icon-theme https://github.com/vinceliuice/WhiteSur-icon-theme.git "$WHITESUR_ICON_REV"
-    fetch_repo WhiteSur-cursors    https://github.com/vinceliuice/WhiteSur-cursors.git    "$WHITESUR_CURSOR_REV"
-
-    local themes="$CHROOT/usr/share/themes" icons="$CHROOT/usr/share/icons"
-    mkdir -p "$themes" "$icons"
-    for v in WhiteSur-Light WhiteSur-Dark WhiteSur-Light-solid WhiteSur-Dark-solid; do
-        rm -rf "${themes:?}/$v"
-        tar -xJf "$SRC/WhiteSur-gtk-theme/release/$v.tar.xz" -C "$themes"
-    done
-    rm -rf "$icons/WhiteSur-cursors"
-    cp -a "$SRC/WhiteSur-cursors/dist" "$icons/WhiteSur-cursors"
-    "$HERE/scripts/install-whitesur-icons.sh" "$SRC/WhiteSur-icon-theme" "$icons"
-    for d in WhiteSur WhiteSur-dark WhiteSur-light WhiteSur-cursors; do
-        in_chroot gtk-update-icon-cache -f "/usr/share/icons/$d" || true
-    done
-    # GTK4 / libadwaita apps follow the light/dark preference via the portal,
-    # and the gtk-4.0 folder of the theme is linked per-user by orchard-appearance.
+# ---------------------------------------------------------------- debs
+stage_debs() {
+    rm -rf "$WORK/debs" "$WORK/themes-root"
+    "$HERE/packaging/stage-themes.sh" "$WORK/themes-root" "$SRC"
+    local args=(--out "$WORK/debs" --themes-dir "$WORK/themes-root")
+    [[ -n "${ORCHARD_PKG_VERSION:-}" ]] && args+=(--version "$ORCHARD_PKG_VERSION")
+    [[ -n "${ORCHARD_KEYRING:-}" && -s "${ORCHARD_KEYRING:-}" ]] && args+=(--keyring "$ORCHARD_KEYRING")
+    python3 "$HERE/packaging/build-debs.py" "${args[@]}"
 }
 
 # -------------------------------------------------------------- config
@@ -222,55 +208,18 @@ stage_config() {
         in_chroot apt-get -y purge linux-generic linux-image-generic linux-headers-generic linux-cloud-tools-generic $old || true
     fi
     in_chroot apt-get -y autoremove --purge
-    log "Generating artwork"
-    local bg="$CHROOT/usr/share/backgrounds/orchard"
-    mkdir -p "$bg" "$CHROOT/usr/share/pixmaps" "$CHROOT/usr/share/orchard"
-    python3 "$HERE/branding/make-wallpapers.py" "$bg"
-    for s in 16 22 24 32 48 64 128 256; do
-        mkdir -p "$CHROOT/usr/share/icons/hicolor/${s}x${s}/apps"
-        rsvg-convert -w "$s" -h "$s" "$HERE/branding/orchard-logo.svg" \
-            -o "$CHROOT/usr/share/icons/hicolor/${s}x${s}/apps/orchard-logo.png"
-    done
-    mkdir -p "$CHROOT/usr/share/icons/hicolor/scalable/apps"
-    cp "$HERE/branding/orchard-logo.svg" "$CHROOT/usr/share/icons/hicolor/scalable/apps/orchard-logo.svg"
-    rsvg-convert -w 256 -h 256 "$HERE/branding/orchard-logo.svg" -o "$CHROOT/usr/share/pixmaps/orchard-logo.png"
-    for icon in "$HERE"/branding/icons/*.svg; do
-        cp "$icon" "$CHROOT/usr/share/icons/hicolor/scalable/apps/"
-    done
-    in_chroot gtk-update-icon-cache -f /usr/share/icons/hicolor || true
-
-    mkdir -p "$CHROOT/usr/share/sounds/orchard"
-    python3 "$HERE/branding/make-chime.py" "$CHROOT/usr/share/sounds/orchard/login.wav"
-
-    log "Copying overlay"
+    log "Installing the Orchard packages"
+    rm -rf "$CHROOT/tmp/orchard-debs"
+    mkdir -p "$CHROOT/tmp/orchard-debs"
+    cp "$WORK"/debs/*_all.deb "$WORK"/debs/*_amd64.deb "$CHROOT/tmp/orchard-debs/" 2>/dev/null || true
     # Dock launchers are replaced as a set, so stale items from older builds go away.
     rm -rf "${CHROOT:?}/etc/skel/.config/plank"
-    cp -a "$HERE/overlay/." "$CHROOT/"
-    chmod 0440 "$CHROOT/etc/sudoers.d/"* 2>/dev/null || true
-    chmod +x "$CHROOT/usr/bin/orchard-"* "$CHROOT/usr/lib/orchard/"* 2>/dev/null || true
-
-    # Calamares branding images.
-    local cb="$CHROOT/etc/calamares/branding/orchard"
-    rsvg-convert -w 128 -h 128 "$HERE/branding/orchard-logo.svg" -o "$cb/logo.png"
-    convert "$bg/orchard-light.png" -resize 800x450^ -gravity center -extent 800x450 "$cb/welcome.png"
-    convert "$bg/orchard-dark.png" -resize 800x450^ -gravity center -extent 800x450 "$cb/slide1.png"
-
-    # Plymouth boot splash: logo + wordmark on a dark background.
-    local pt="$CHROOT/usr/share/plymouth/themes/orchard"
-    rsvg-convert -w 160 -h 160 "$HERE/branding/orchard-logo.svg" -o "$pt/logo.png"
-
-    # Login screen wordmark (logo + name).
-    cat > "$WORK/greeter-logo.svg" <<SVG
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="360" height="72">
-  <image x="0" y="4" width="64" height="64" xlink:href="file://$HERE/branding/orchard-logo.svg"/>
-  <text x="76" y="48" font-family="Inter, DejaVu Sans, sans-serif" font-size="34" font-weight="700" fill="#FFFFFF">Orchard OS</text>
-</svg>
-SVG
-    rsvg-convert --unlimited "$WORK/greeter-logo.svg" -o "$CHROOT/usr/share/orchard/greeter-logo.png" 2>/dev/null \
-        || cp "$CHROOT/usr/share/pixmaps/orchard-logo.png" "$CHROOT/usr/share/orchard/greeter-logo.png"
-
-    # GRUB theme background.
-    convert "$bg/orchard-dark.png" -resize 1920x1080 "$CHROOT/usr/share/orchard/grub-background.png"
+    in_chroot sh -c 'apt-get -y install --no-install-recommends -o Dpkg::Options::=--force-confnew /tmp/orchard-debs/*.deb'
+    rm -rf "$CHROOT/tmp/orchard-debs"
+    # Without a repository key the image has the packages but no apt source for
+    # them (a test build); say so in the build log.
+    [[ -f "$CHROOT/etc/apt/sources.list.d/orchard.sources" ]] \
+        || echo "NOTE: no Orchard repository key; installed systems will not get Orchard updates" >&2
 
     log "Running chroot configuration hook"
     cp "$HERE/hooks/configure-chroot.sh" "$CHROOT/tmp/configure-chroot.sh"
@@ -316,30 +265,77 @@ stage_squashfs() {
 }
 
 # ----------------------------------------------------------------- iso
+# Boot loaders come from the image itself, so the ISO and the installed system
+# use the same versions:
+#   UEFI: Ubuntu's Microsoft-signed shim, Canonical-signed GRUB (the CD build,
+#         which finds /.disk/info and reads /boot/grub/grub.cfg) and MOK manager,
+#         so the ISO starts with Secure Boot on.
+#   BIOS: GRUB El Torito image, with an MBR for USB sticks (isohybrid).
+efi_file() {  # first existing file among the arguments, relative to the image
+    local f
+    for f in "$@"; do [[ -f "$CHROOT$f" ]] && { echo "$CHROOT$f"; return 0; }; done
+    echo "missing in the image: $*" >&2
+    return 1
+}
+
 stage_iso() {
     cp "$HERE/config/grub-live.cfg" "$ISODIR/boot/grub/grub.cfg"
     sed -i "s/@VERSION@/$ORCHARD_VERSION/g" "$ISODIR/boot/grub/grub.cfg"
     mkdir -p "$ISODIR/boot/grub/themes/orchard"
     cp "$CHROOT/usr/share/orchard/grub-background.png" "$ISODIR/boot/grub/themes/orchard/background.png"
     cp "$HERE/overlay/usr/share/grub/themes/orchard/theme.txt" "$ISODIR/boot/grub/themes/orchard/theme.txt"
-    if [[ -f /usr/share/grub/unicode.pf2 ]]; then
-        cp /usr/share/grub/unicode.pf2 "$ISODIR/boot/grub/unicode.pf2"
-    fi
+    cp "$(efi_file /usr/share/grub/unicode.pf2)" "$ISODIR/boot/grub/unicode.pf2"
 
-    (cd "$ISODIR" && find . -type f ! -name md5sum.txt ! -path './boot/grub/*' -print0 \
+    # ---- UEFI (Secure Boot)
+    local shim mm grubcd efiimg="$WORK/efi.img"
+    shim="$(efi_file /usr/lib/shim/shimx64.efi.signed.latest /usr/lib/shim/shimx64.efi.signed)"
+    mm="$(efi_file /usr/lib/shim/mmx64.efi.signed /usr/lib/shim/mmx64.efi)"
+    grubcd="$(efi_file /usr/lib/grub/x86_64-efi-signed/gcdx64.efi.signed)"
+    mkdir -p "$ISODIR/EFI/boot"
+    cp "$shim" "$ISODIR/EFI/boot/bootx64.efi"
+    cp "$mm" "$ISODIR/EFI/boot/mmx64.efi"
+    cp "$grubcd" "$ISODIR/EFI/boot/grubx64.efi"
+    rm -f "$efiimg"
+    mkfs.vfat -C -n ORCHARD_EFI "$efiimg" 8192 >/dev/null
+    mmd -i "$efiimg" ::/EFI ::/EFI/boot
+    mcopy -i "$efiimg" "$ISODIR/EFI/boot/bootx64.efi" "$ISODIR/EFI/boot/mmx64.efi" \
+        "$ISODIR/EFI/boot/grubx64.efi" ::/EFI/boot/
+
+    # ---- BIOS
+    mkdir -p "$ISODIR/boot/grub/i386-pc"
+    cp "$CHROOT"/usr/lib/grub/i386-pc/*.mod "$CHROOT"/usr/lib/grub/i386-pc/*.lst "$ISODIR/boot/grub/i386-pc/"
+    in_chroot grub-mkimage -O i386-pc-eltorito -d /usr/lib/grub/i386-pc -p /boot/grub \
+        -o /tmp/eltorito.img biosdisk iso9660 part_msdos part_gpt normal search configfile
+    mv "$CHROOT/tmp/eltorito.img" "$ISODIR/boot/grub/i386-pc/eltorito.img"
+    cp "$CHROOT/usr/lib/grub/i386-pc/boot_hybrid.img" "$WORK/boot_hybrid.img"
+
+    (cd "$ISODIR" && find . -type f ! -name md5sum.txt ! -path './boot/grub/*' ! -path './EFI/*' -print0 \
         | xargs -0 md5sum > md5sum.txt)
 
     local iso="$OUT/orchard-os-$ORCHARD_VERSION-amd64.iso"
-    grub-mkrescue -o "$iso" "$ISODIR" \
-        --compress=xz \
-        -- -volid "ORCHARD_OS"
+    rm -f "$iso"
+    xorriso -as mkisofs \
+        -r -J -joliet-long -iso-level 3 \
+        -V "ORCHARD_OS" \
+        -o "$iso" \
+        --grub2-mbr "$WORK/boot_hybrid.img" \
+        -partition_offset 16 \
+        --mbr-force-bootable \
+        -append_partition 2 0xef "$efiimg" \
+        -appended_part_as_gpt \
+        -iso_mbr_part_type a2a0d0ebe5b9334487c068b6b72699c7 \
+        -c boot/boot.cat \
+        -b boot/grub/i386-pc/eltorito.img -no-emul-boot -boot-load-size 4 -boot-info-table --grub2-boot-info \
+        -eltorito-alt-boot \
+        -e --interval:appended_partition_2:all:: -no-emul-boot \
+        "$ISODIR"
     (cd "$OUT" && sha256sum "$(basename "$iso")" > "$(basename "$iso").sha256")
     log "ISO ready: $iso ($(du -h "$iso" | cut -f1))"
 }
 
 stage base stage_base
 stage packages stage_packages
-stage themes stage_themes
+stage debs stage_debs
 stage config stage_config
 stage squashfs stage_squashfs
 stage iso stage_iso

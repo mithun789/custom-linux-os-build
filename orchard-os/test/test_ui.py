@@ -110,6 +110,85 @@ class Control(unittest.TestCase):
             self.assertEqual(oc.main(["wifi", "on"]), 1)
         self.assertEqual(oc.main(["nonsense", "on"]), 2)
 
+    def test_security_fixes_switch(self):
+        conf = Path(self.home) / "autopilot.conf"
+        with mock.patch.object(oc, "AUTOPILOT_CONF", conf), \
+             mock.patch.object(oc.shutil, "which", return_value="/usr/bin/orchard-autopilot"):
+            self.assertTrue(oc.security_get())          # on by default, no file yet
+            conf.write_text("NOTIFY=yes\nSECURITY_AUTO=no\n")
+            self.assertFalse(oc.security_get())
+            calls = []
+            with mock.patch.object(oc, "sh", side_effect=lambda c, timeout=10: (calls.append(c), (0, ""))[1]):
+                self.assertEqual(oc.main(["security", "on"]), 0)
+            self.assertEqual(calls, [["pkexec", "orchard-autopilot", "security-auto", "on"]])
+
+    def test_power_mode_cycles(self):
+        state = {"now": "balanced"}
+
+        def fake(cmd, timeout=10):
+            if cmd == ["powerprofilesctl", "list"]:
+                return 0, "  performance:\n    Driver: amd_pmf\n\n* balanced:\n    Driver: amd_pmf\n\n  power-saver:\n"
+            if cmd == ["powerprofilesctl", "get"]:
+                return 0, state["now"]
+            if cmd[:2] == ["powerprofilesctl", "set"]:
+                state["now"] = cmd[2]
+                return 0, ""
+            return 127, ""
+        with mock.patch.object(oc, "sh", side_effect=fake):
+            self.assertEqual(oc.power_profiles(), ["power-saver", "balanced", "performance"])
+            self.assertEqual(oc.main(["power", "next"]), 0)
+            self.assertEqual(state["now"], "performance")
+            self.assertEqual(oc.main(["power", "next"]), 0)
+            self.assertEqual(state["now"], "power-saver")
+            self.assertEqual(oc.main(["power", "turbo"]), 2)
+        with mock.patch.object(oc, "sh", return_value=(127, "")):
+            self.assertIsNone(oc.choice_status()["power"])
+            self.assertEqual(oc.main(["power", "next"]), 1)
+
+    def test_typing_switches_to_sinhala(self):
+        calls = []
+
+        def fake(cmd, timeout=10):
+            calls.append(cmd)
+            if cmd[:2] == ["gsettings", "get"]:
+                return 0, "['xkb:us::eng', 'm17n:si:wijesekera', 'm17n:ta:lk-renganathan']"
+            if cmd == ["ibus", "engine"]:
+                return 0, "xkb:us::eng"
+            return 0, ""
+        with mock.patch.object(oc, "sh", side_effect=fake), \
+             mock.patch.object(oc.shutil, "which", return_value="/usr/bin/ibus"):
+            self.assertEqual(oc.main(["typing", "next"]), 0)
+            self.assertIn(["ibus", "engine", "m17n:si:wijesekera"], calls)
+            self.assertEqual(oc.CHOICES["typing"][5]("m17n:ta:lk-renganathan"), "Tamil (Sri Lanka)")
+
+    def test_ibus_does_not_take_spotlight_shortcut(self):
+        dconf = (OVERLAY / "etc/dconf/db/local.d/00-orchard").read_text()
+        self.assertIn("triggers=['<Super>i']", dconf)
+        self.assertIn("m17n:si:wijesekera", dconf)
+        self.assertIn("m17n:ta:lk-renganathan", dconf)
+        setup = (OVERLAY / "usr/bin/orchard-session-setup").read_text()
+        self.assertIn("k '<Super>space' orchard-spotlight", setup)
+
+    def test_screen_reader_starts_at_login(self):
+        auto = Path(self.home) / "autostart"
+        with mock.patch.object(oc, "AUTOSTART", auto), \
+             mock.patch.object(oc.shutil, "which", return_value="/usr/bin/orca"), \
+             mock.patch.object(oc, "sh", return_value=(1, "")), \
+             mock.patch.object(oc.subprocess, "Popen") as popen:
+            self.assertFalse(oc.screenreader_get())
+            self.assertEqual(oc.main(["screenreader", "on"]), 0)
+            self.assertTrue((auto / "orchard-screenreader.desktop").exists())
+            popen.assert_called()
+            self.assertTrue(oc.screenreader_get())
+            self.assertEqual(oc.main(["screenreader", "off"]), 0)
+            self.assertFalse((auto / "orchard-screenreader.desktop").exists())
+
+    def test_installer_passwords_need_eight_characters(self):
+        users = (OVERLAY / "etc/calamares/modules/users.conf").read_text()
+        self.assertIn("minLength: 8", users)
+        self.assertIn("allowWeakPasswords: false", users)
+        self.assertIn("minlen = 8", (OVERLAY / "etc/security/pwquality.conf.d/50-orchard.conf").read_text())
+
     def test_night_light_remembers_and_restores(self):
         calls = []
 
@@ -209,8 +288,9 @@ class DesktopFiles(unittest.TestCase):
         self.assertNotIn('"-lines"', find)   # removed in rofi 1.7
 
     def test_stock_picom_autostart_removed(self):
-        hook = (ROOT / "hooks" / "configure-chroot.sh").read_text()
-        self.assertIn("rm -f /etc/xdg/autostart/picom.desktop", hook)
+        # orchard-desktop moves picom's own autostart file aside with dpkg-divert.
+        build = (ROOT / "packaging" / "build-debs.py").read_text()
+        self.assertIn('"etc/xdg/autostart/picom.desktop"', build)
 
     def test_compositor_never_restarts_the_panel(self):
         # "xfce4-panel -r" at login, before the panel is on D-Bus, removed the menu bar.
@@ -231,7 +311,7 @@ class DesktopFiles(unittest.TestCase):
         self.assertIn("pgrep -x xfce4-panel >/dev/null || setsid xfce4-panel", setup)
 
     def test_xfwm4_composites_from_the_start(self):
-        hook = (ROOT / "hooks" / "configure-chroot.sh").read_text()
+        hook = (OVERLAY / "usr" / "lib" / "orchard" / "setup" / "desktop-defaults").read_text()
         self.assertIn('("/general/use_compositing", "bool", "true")', hook)
         self.assertIn('("/general/unredirect_overlays", "bool", "false")', hook)
 

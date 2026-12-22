@@ -1,0 +1,160 @@
+name: Orchard apt packages
+
+# Builds Orchard's own tools as .deb packages, installs them on clean Ubuntu
+# 24.04 (amd64 and arm64), and from main publishes the signed Orchard apt
+# repository on GitHub Pages:
+#   https://mithun789.github.io/custom-linux-os-build/apt
+#
+# One-time setup (repository owner):
+#   1. Settings > Pages > Source: "GitHub Actions".
+#   2. Settings > Secrets and variables > Actions > New repository secret
+#      ORCHARD_APT_SIGNING_KEY: an ASCII-armored GnuPG private key used only for
+#      this repository (see orchard-os/packaging/README.md). If the key has a
+#      passphrase, add it as ORCHARD_APT_SIGNING_PASSPHRASE.
+# Without the key the packages are still built and tested, but not published.
+
+on:
+  push:
+    branches: [main]
+    paths: ["orchard-os/**", ".github/workflows/orchard-apt.yml"]
+  pull_request:
+    paths: ["orchard-os/**", ".github/workflows/orchard-apt.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orchard-apt-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+      signed: ${{ steps.key.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the package version counts the commits
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends python3-pil librsvg2-bin imagemagick fonts-inter dpkg-dev
+
+      - name: Signing key
+        id: key
+        env:
+          KEY: ${{ secrets.ORCHARD_APT_SIGNING_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "No ORCHARD_APT_SIGNING_KEY secret: packages are built and tested, not published."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf '%s\n' "$KEY" | gpg --batch --import
+          fpr="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/{print $10; exit}')"
+          gpg --export "$fpr" > "$RUNNER_TEMP/orchard-archive-keyring.gpg"
+          echo "Signing key $fpr"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build the Orchard packages
+        id: build
+        run: |
+          args=(--out debs --themes-dir "$RUNNER_TEMP/themes")
+          if [ -s "$RUNNER_TEMP/orchard-archive-keyring.gpg" ]; then
+            args+=(--keyring "$RUNNER_TEMP/orchard-archive-keyring.gpg")
+          fi
+          orchard-os/packaging/stage-themes.sh "$RUNNER_TEMP/themes" "$RUNNER_TEMP/theme-src"
+          python3 orchard-os/packaging/build-debs.py "${args[@]}"
+          echo "version=$(cat debs/VERSION)" >> "$GITHUB_OUTPUT"
+          ls -la debs
+          for d in debs/*.deb; do dpkg-deb --info "$d" >/dev/null; done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orchard-debs
+          path: debs/
+          retention-days: 30
+
+  install-test:
+    # Install, update and remove on clean Ubuntu 24.04 containers.
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, mode: desktop }
+          - { arch: arm64, mode: core }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: orchard-debs
+          path: debs
+      - uses: docker/setup-qemu-action@v3
+        if: matrix.arch != 'amd64'
+        with:
+          platforms: ${{ matrix.arch }}
+      - name: Install test (${{ matrix.mode }}, ${{ matrix.arch }})
+        run: |
+          docker run --rm --platform "linux/${{ matrix.arch }}" -v "$PWD:/w" ubuntu:24.04 \
+            bash /w/orchard-os/packaging/test-install.sh /w/debs ${{ matrix.mode }}
+
+  publish:
+    needs: [build, install-test]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}apt/
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: orchard-debs
+          path: debs
+      - name: Make the signed apt repository
+        env:
+          KEY: ${{ secrets.ORCHARD_APT_SIGNING_KEY }}
+          PASSPHRASE: ${{ secrets.ORCHARD_APT_SIGNING_PASSPHRASE }}
+        run: |
+          printf '%s\n' "$KEY" | gpg --batch --import
+          fpr="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/{print $10; exit}')"
+          if [ -n "$PASSPHRASE" ]; then
+            echo "allow-preset-passphrase" >> ~/.gnupg/gpg-agent.conf
+            gpg-connect-agent reloadagent /bye
+            grip="$(gpg --list-secret-keys --with-keygrip --with-colons | awk -F: '/^grp/{print $10}')"
+            for g in $grip; do /usr/lib/gnupg/gpg-preset-passphrase --preset --passphrase "$PASSPHRASE" "$g"; done
+          fi
+          python3 orchard-os/packaging/make-apt-repo.py debs site/apt --sign "$fpr"
+          cp orchard-os/overlay/usr/bin/orchard-repo site/apt/orchard-repo
+          cp orchard-os/overlay/usr/bin/orchard-jetson-setup site/apt/orchard-jetson-setup 2>/dev/null || true
+          python3 orchard-os/packaging/make-site-index.py site "${{ needs.build.outputs.version }}" "$fpr"
+          find site -type f | sort
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+      - name: Check the published repository with apt
+        run: |
+          sleep 20
+          url="${{ steps.deploy.outputs.page_url }}apt"
+          curl -fsSL "$url/dists/noble/InRelease" | head -5
+          sudo install -m 0644 site/apt/orchard-archive-keyring.gpg /usr/share/keyrings/orchard-archive-keyring.gpg
+          printf 'Types: deb\nURIs: %s\nSuites: noble\nComponents: main\nSigned-By: /usr/share/keyrings/orchard-archive-keyring.gpg\n' "$url" \
+            | sudo tee /etc/apt/sources.list.d/orchard.sources
+          sudo apt-get update -q
+          apt-cache policy orchard-system | head -4

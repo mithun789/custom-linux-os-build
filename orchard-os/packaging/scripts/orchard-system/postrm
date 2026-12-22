@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+TIMERS="orchard-guard.timer orchard-scan.timer orchard-autopilot.timer orchard-autopilot-boot-check.timer orchard-security-updates.timer"
+if [ "$1" = remove ]; then
+    for t in $TIMERS; do deb-systemd-helper mask "$t" >/dev/null 2>&1 || true; done
+fi
+if [ "$1" = purge ]; then
+    for t in $TIMERS; do
+        deb-systemd-helper purge "$t" >/dev/null 2>&1 || true
+        deb-systemd-helper unmask "$t" >/dev/null 2>&1 || true
+    done
+fi
+if [ -d /run/systemd/system ]; then systemctl daemon-reload >/dev/null 2>&1 || true; fi

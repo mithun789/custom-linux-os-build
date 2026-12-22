@@ -1,0 +1,4 @@
+#!/bin/sh
+. /etc/os-release
+printf 'Welcome to %s (%s %s)\n\n' "$PRETTY_NAME" "$(uname -o)" "$(uname -r)"
+printf ' * Update everything:  orchard-update\n * Local AI assistant: orchard-ai help\n * Free disk space:    orchard-clean\n\n'

@@ -1,0 +1,12 @@
+[Unit]
+Description=Orchard Autopilot: install security fixes (restore point first, health check after)
+After=network-online.target orchard-autopilot.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/orchard-autopilot security --timer
+Nice=10
+IOSchedulingClass=idle
+# Security updates can include large packages (kernels, browsers).
+TimeoutStartSec=2h

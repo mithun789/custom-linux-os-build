@@ -58,6 +58,10 @@ done
 
 [[ $EUID -eq 0 ]] || die "run as root (sudo orchard-install ...)"
 [[ -n "$DISK" && -n "$USERNAME" && -n "$PASSWORD" ]] || usage 2
+if [[ ${#PASSWORD} -lt 8 ]]; then
+    echo "orchard-install: the password needs at least 8 characters" >&2
+    exit 2
+fi
 [[ -b "$DISK" ]] || die "$DISK is not a block device"
 [[ "$USERNAME" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "invalid user name: $USERNAME"
 [[ "$HOSTNAME_" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,62}$ ]] || die "invalid hostname: $HOSTNAME_"
@@ -193,7 +197,7 @@ chmod 600 "$TARGET/swapfile"
 mkswap "$TARGET/swapfile" >/dev/null
 
 step "Removing live-session packages"
-in_target apt-get -y -q purge casper calamares >/dev/null 2>&1 || true
+in_target apt-get -y -q purge orchard-live casper calamares >/dev/null 2>&1 || true
 rm -f "$TARGET/usr/share/applications/orchard-install.desktop"
 # The dock item is 00-install.dockitem (the old name pattern never matched it).
 find "$TARGET/etc/skel" "$TARGET/home" -name '*install.dockitem' -delete 2>/dev/null || true
@@ -201,23 +205,31 @@ sed -i "s/'00-install.dockitem', //" "$TARGET/etc/dconf/db/local.d/00-orchard" 2
 in_target dconf update >/dev/null 2>&1 || true
 
 if [[ $SERIAL -eq 1 ]]; then
-    sed -i 's/^GRUB_CMDLINE_LINUX=.*/GRUB_CMDLINE_LINUX="console=tty0 console=ttyS0,115200n8"/' "$TARGET/etc/default/grub"
-    sed -i 's/^GRUB_TIMEOUT_STYLE=.*/GRUB_TIMEOUT_STYLE=menu/' "$TARGET/etc/default/grub"
-    grep -q '^GRUB_TERMINAL=' "$TARGET/etc/default/grub" || \
-        printf 'GRUB_TERMINAL="console serial"\nGRUB_SERIAL_COMMAND="serial --speed=115200"\n' >> "$TARGET/etc/default/grub"
+    # Read after Orchard's own 50-orchard.cfg, so the menu shows on the serial console.
+    mkdir -p "$TARGET/etc/default/grub.d"
+    cat > "$TARGET/etc/default/grub.d/90-orchard-serial.cfg" <<'EOF'
+GRUB_CMDLINE_LINUX="console=tty0 console=ttyS0,115200n8"
+GRUB_TIMEOUT_STYLE=menu
+GRUB_TERMINAL="console serial"
+GRUB_SERIAL_COMMAND="serial --speed=115200"
+EOF
 fi
 
 step "Building the initial ramdisk"
 in_target update-initramfs -c -k all >/dev/null 2>&1 || in_target update-initramfs -u -k all
 
-step "Installing the boot loader (BIOS + UEFI)"
+step "Installing the boot loader (BIOS + UEFI with Secure Boot)"
 in_target grub-install --target=i386-pc --recheck "$DISK"
-if [[ -d /sys/firmware/efi ]]; then
-    in_target grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=orchard --recheck
-fi
-# Fallback path so the disk also boots on UEFI firmware without an NVRAM entry.
-in_target grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=orchard \
-    --removable --no-nvram --recheck
+# UEFI: Ubuntu's signed shim and GRUB, so Secure Boot can stay on. The signed
+# GRUB reads its settings from EFI/ubuntu, so that folder keeps its name.
+nvram=(--no-nvram)
+[[ -d /sys/firmware/efi ]] && nvram=()
+in_target /usr/lib/orchard/boot/grub-install-sb --target=x86_64-efi --efi-directory=/boot/efi \
+    --bootloader-id=ubuntu "${nvram[@]}" --recheck
+# Fallback path (EFI/BOOT/BOOTX64.EFI) so the disk also boots on UEFI firmware
+# without an NVRAM entry.
+in_target /usr/lib/orchard/boot/grub-install-sb --target=x86_64-efi --efi-directory=/boot/efi \
+    --bootloader-id=ubuntu --removable --no-nvram --recheck
 in_target update-grub
 
 sync

@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    for d in WhiteSur WhiteSur-dark WhiteSur-light WhiteSur-cursors; do
+        [ -d "/usr/share/icons/$d" ] && gtk-update-icon-cache -q -f "/usr/share/icons/$d" 2>/dev/null || true
+    done
+    # Default mouse pointer for X (login screen, root windows).
+    update-alternatives --install /usr/share/icons/default/index.theme x-cursor-theme \
+        /usr/share/icons/WhiteSur-cursors/index.theme 95
+    if [ -z "$2" ]; then
+        update-alternatives --set x-cursor-theme /usr/share/icons/WhiteSur-cursors/index.theme || true
+    fi
+fi

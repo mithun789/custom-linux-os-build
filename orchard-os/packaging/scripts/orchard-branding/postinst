@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    # Orchard boot splash. Priority 200 is above Ubuntu's themes, so it is the
+    # automatic choice; someone who picked another theme by hand keeps it.
+    update-alternatives --install /usr/share/plymouth/themes/default.plymouth default.plymouth \
+        /usr/share/plymouth/themes/orchard/orchard.plymouth 200
+    gtk-update-icon-cache -q -f /usr/share/icons/hicolor 2>/dev/null || true
+    # New GRUB settings (theme, menu timeout) on an installed system.
+    if [ -e /boot/grub/grub.cfg ] && [ -x /usr/sbin/update-grub ] && [ -d /run/systemd/system ]; then
+        update-grub >/dev/null 2>&1 || true
+    fi
+fi
