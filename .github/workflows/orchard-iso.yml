@@ -209,10 +209,30 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: orchard-os-iso
           path: out
+
+      - name: Release notes
+        run: |
+          # orchard-os/release-notes/<tag>.md, when there is one, then how to install.
+          tag="${{ inputs.release_tag || github.ref_name }}"
+          notes="$RUNNER_TEMP/release-notes.md"
+          : > "$notes"
+          if [ -f "orchard-os/release-notes/$tag.md" ]; then
+            cat "orchard-os/release-notes/$tag.md" >> "$notes"
+            printf '\n## Install\n\n' >> "$notes"
+          fi
+          cat >> "$notes" <<EOF
+          Orchard OS $tag. Boots on BIOS and UEFI, with Secure Boot on or off. Write it to a USB stick with
+          balenaEtcher, Rufus (DD mode) or \`dd\`, then pick "Install Orchard OS" on the desktop.
+
+          If the ISO is split into \`.part00\`, \`.part01\` files, join them first:
+          \`cat orchard-os-*.iso.part* > orchard-os.iso\` and check it with the \`.sha256\` file.
+          EOF
+          cat "$notes"
 
       - name: Split ISO for release (GitHub limit is 2 GiB per file)
         if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
@@ -234,9 +254,4 @@ jobs:
           name: Orchard OS ${{ inputs.release_tag || github.ref_name }}
           make_latest: true
           files: out/*
-          body: |
-            Orchard OS ${{ inputs.release_tag || github.ref_name }}. Boots on BIOS and UEFI. Write it to a USB stick with
-            balenaEtcher, Rufus (DD mode) or `dd`, then pick "Install Orchard OS" on the desktop.
-
-            If the ISO is split into `.part00`, `.part01` files, join them first:
-            `cat orchard-os-*.iso.part* > orchard-os.iso` and check it with the `.sha256` file.
+          body_path: ${{ runner.temp }}/release-notes.md
