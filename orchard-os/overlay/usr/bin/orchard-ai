@@ -23,7 +23,6 @@ set -euo pipefail
 CONF_DIR="$HOME/.config/orchard"
 CONF="$CONF_DIR/ai-model"
 API="${OLLAMA_HOST:-http://127.0.0.1:11434}"
-OLLAMA_URL="https://ollama.com/download/ollama-linux-amd64.tgz"
 
 # name|download|min RAM|description   (tools = works with Orchard Agent)
 RECOMMENDED="qwen3:4b|2.5 GB|6 GB|Best all-rounder and agent default (passed the agent test)
@@ -89,7 +88,7 @@ cmd_setup() {
     if ! curl -fsSL https://ollama.com/install.sh -o /tmp/ollama-install.sh || ! sh /tmp/ollama-install.sh; then
         echo "==> Official installer failed, installing the release archive from GitHub"
         mkdir -p /usr/local/lib/ollama
-        curl -fL --progress-bar https://github.com/ollama/ollama/releases/latest/download/ollama-linux-amd64.tar.zst \
+        curl -fL --progress-bar "https://github.com/ollama/ollama/releases/latest/download/ollama-linux-$(dpkg --print-architecture).tar.zst" \
             | zstd -d | tar -xf - -C /usr/local
         id ollama >/dev/null 2>&1 || useradd -r -s /bin/false -U -m -d /usr/share/ollama ollama
         cat > /etc/systemd/system/ollama.service <<'UNIT'
@@ -142,16 +141,29 @@ cmd_repair() {
 ram_gb() { awk '/MemTotal/{printf "%d", $2/1024/1024 + 0.5}' /proc/meminfo; }
 vram_gb() { command -v nvidia-smi >/dev/null && nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | awk '{s+=$1} END{printf "%d", s/1024}' || echo 0; }
 
+is_jetson() { [[ -n "${ORCHARD_JETSON:-}" || -f /etc/nv_tegra_release ]]; }
 recommend_model() {
     local ram vram
     ram=$(ram_gb); vram=$(vram_gb)
+    # Jetson: CPU and GPU share one memory, which the desktop also uses. An 8 GB
+    # Orin Nano runs 3B to 4B models well (Q4); 7B to 8B needs 16 GB or more.
+    if is_jetson; then
+        if [[ $ram -ge 16 ]]; then echo "qwen3:8b"
+        elif [[ $ram -ge 6 ]]; then echo "qwen3:4b"
+        else echo "qwen3:1.7b"; fi
+        return
+    fi
     if [[ ${vram:-0} -ge 10 || $ram -ge 16 ]]; then echo "qwen3:8b"
     elif [[ ${vram:-0} -ge 4 || $ram -ge 6 ]]; then echo "qwen3:4b"
     else echo "qwen3:1.7b"; fi
 }
 
 cmd_recommend() {
-    echo "RAM: $(ram_gb) GB   NVIDIA VRAM: $(vram_gb) GB"
+    if is_jetson; then
+        echo "NVIDIA Jetson: $(ram_gb) GB memory, shared by the CPU and the GPU"
+    else
+        echo "RAM: $(ram_gb) GB   NVIDIA VRAM: $(vram_gb) GB"
+    fi
     echo "Recommended: $(recommend_model)"
     echo "Install with: orchard-ai pull $(recommend_model)"
 }

@@ -1,0 +1,182 @@
+#!/usr/bin/env bash
+# Orchard OS on NVIDIA Jetson (Orin Nano, Orin NX, AGX Orin) with JetPack 7.
+#
+# JetPack 7.2 (Jetson Linux r39.2) runs Ubuntu 24.04, the same base as Orchard
+# OS, so Orchard installs on top of NVIDIA's own system instead of replacing
+# it: NVIDIA's boot chain, kernel and drivers stay, and the Orchard packages
+# come from the Orchard apt repository.
+#
+#   orchard-jetson-setup check                  is this a Jetson Orchard can run on
+#   orchard-jetson-setup install [OPTIONS]      install Orchard on this Jetson
+#       --desktop          also the Orchard desktop (XFCE, dock, menu bar; a big download)
+#       --keep-ubuntu-name leave /etc/os-release as Ubuntu (some NVIDIA tools read it)
+#       --no-jetpack       do not install NVIDIA's CUDA libraries (nvidia-jetpack)
+#       --no-ai            do not install the Ollama runtime
+#       --dry-run          show what would happen, change nothing
+#   orchard-jetson-setup ai-check               is Ollama using the GPU
+#
+# Flash the Jetson with JetPack 7.2 first (NVIDIA's USB installer ISO; there is
+# no SD card image for the Orin Nano developer kit in this release).
+set -euo pipefail
+
+URL="${ORCHARD_REPO_URL:-https://mithun789.github.io/custom-linux-os-build/apt}"
+RELEASE_FILE="${ORCHARD_JETSON_RELEASE_FILE:-/etc/nv_tegra_release}"
+MODEL_FILE="${ORCHARD_JETSON_MODEL_FILE:-/proc/device-tree/model}"
+OS_RELEASE="${ORCHARD_JETSON_OS_RELEASE:-/etc/os-release}"
+DRY=0
+
+say() { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
+run() {
+    if [[ $DRY -eq 1 ]]; then echo "would run: $*"; else "$@"; fi
+}
+
+model() { if [[ -r "$MODEL_FILE" ]]; then tr -d '\0' < "$MODEL_FILE"; fi; }
+l4t_major() { [[ -r "$RELEASE_FILE" ]] && sed -n '1s/^# R\([0-9]*\) (release).*/\1/p' "$RELEASE_FILE" || true; }
+l4t_version() { [[ -r "$RELEASE_FILE" ]] && sed -n '1s/^# R\([0-9]*\) (release), REVISION: \([0-9.]*\).*/\1.\2/p' "$RELEASE_FILE" || true; }
+codename() { (. "$OS_RELEASE" 2>/dev/null; echo "${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"); }
+ram_gb() { awk '/MemTotal/{printf "%d", $2/1024/1024 + 0.5}' /proc/meminfo; }
+is_jetson() { [[ -f "$RELEASE_FILE" ]] || model | grep -qi jetson; }
+
+# 0 = ready, 1 = a Jetson Orchard cannot use yet, 2 = not a Jetson
+check() {
+    local m major cn
+    m="$(model)"; major="$(l4t_major)"; cn="$(codename)"
+    if ! is_jetson; then
+        echo "This is not an NVIDIA Jetson (no $RELEASE_FILE)."
+        return 2
+    fi
+    echo "Board:          ${m:-unknown Jetson}"
+    echo "Jetson Linux:   ${major:+R}$(l4t_version)"
+    echo "Ubuntu:         $cn"
+    echo "Memory:         $(ram_gb) GB, shared by the CPU and the GPU"
+    if [[ -f /usr/local/cuda/version.json ]]; then
+        echo "CUDA:           $(python3 -c 'import json; print(json.load(open("/usr/local/cuda/version.json"))["cuda"]["version"])' 2>/dev/null || echo installed)"
+    else
+        echo "CUDA:           not installed (installed with nvidia-jetpack)"
+    fi
+    command -v nvpmodel >/dev/null && echo "Power mode:     $(nvpmodel -q 2>/dev/null | head -1 | sed 's/^NV Power Mode: //')"
+    if [[ "$cn" != noble ]]; then
+        echo
+        echo "Orchard needs JetPack 7 (Ubuntu 24.04). This Jetson runs Ubuntu '$cn'"
+        [[ -n "$major" && "$major" -lt 39 ]] && echo "(Jetson Linux R$major is JetPack 6 or older)."
+        echo "Flash JetPack 7.2 or newer with NVIDIA's USB installer, then run this again."
+        return 1
+    fi
+    echo
+    echo "Ready: Orchard can install on this Jetson."
+    return 0
+}
+
+ensure_repo() {
+    if command -v orchard-repo >/dev/null; then
+        run orchard-repo enable
+        return
+    fi
+    say "Getting orchard-repo from $URL"
+    local tmp; tmp="$(mktemp)"
+    if [[ $DRY -eq 1 ]]; then
+        echo "would download $URL/orchard-repo and run: orchard-repo enable"
+        return
+    fi
+    curl -fsSL --proto '=https' "$URL/orchard-repo" -o "$tmp"
+    bash "$tmp" enable
+    rm -f "$tmp"
+}
+
+# Ollama on Orin: recent releases use the Orin GPU (sm_87) on their own. If the
+# service log says the GPU was skipped, point it at the CUDA 13 backend.
+ollama_gpu_fix() {
+    command -v ollama >/dev/null || return 0
+    local log
+    log="$(journalctl -u ollama --no-pager -n 300 2>/dev/null || true)"
+    if grep -q 'compute capability not in compiled architectures\|no compatible GPUs were discovered' <<<"$log"; then
+        say "Ollama skipped the GPU; adding the Jetson settings"
+        run install -D -m 0644 /usr/lib/orchard/jetson/ollama-jetson.conf \
+            /etc/systemd/system/ollama.service.d/jetson.conf
+        run systemctl daemon-reload
+        run systemctl restart ollama
+    fi
+}
+
+ai_check() {
+    command -v ollama >/dev/null || { echo "Ollama is not installed (orchard-ai setup)."; return 1; }
+    local log
+    log="$(journalctl -u ollama --no-pager -n 300 2>/dev/null || true)"
+    if grep -qi 'inference compute.*library=cuda\|library=CUDA' <<<"$log"; then
+        echo "Ollama uses the Jetson GPU (CUDA)."
+        return 0
+    fi
+    echo "Ollama does not report the GPU yet. Run a model (orchard-ai bench), then:"
+    echo "  ollama ps      (PROCESSOR should say 100% GPU)"
+    echo "  journalctl -u ollama -n 50"
+    return 1
+}
+
+install_orchard() {
+    local desktop=0 keep_name=0 jetpack=1 ai=1
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --desktop) desktop=1 ;;
+            --keep-ubuntu-name) keep_name=1 ;;
+            --no-jetpack) jetpack=0 ;;
+            --no-ai) ai=0 ;;
+            --dry-run) DRY=1 ;;
+            *) echo "unknown option: $1" >&2; exit 2 ;;
+        esac
+        shift
+    done
+    if [[ $DRY -eq 0 && $EUID -ne 0 ]]; then
+        exec sudo "$0" install "$@"
+    fi
+    local rc=0
+    check || rc=$?
+    [[ $rc -eq 0 ]] || exit "$rc"
+    echo
+
+    ensure_repo
+    run apt-get update -q
+    if [[ $jetpack -eq 1 ]] && ! dpkg-query -W -f '${Status}' nvidia-jetpack 2>/dev/null | grep -q 'ok installed'; then
+        say "Installing NVIDIA's CUDA libraries (nvidia-jetpack, a few GB)"
+        run env DEBIAN_FRONTEND=noninteractive apt-get install -y nvidia-jetpack
+    fi
+
+    local pkgs=(orchard-ai orchard-system orchard-jetson)
+    [[ $keep_name -eq 0 ]] && pkgs+=(orchard-identity)
+    [[ $desktop -eq 1 ]] && pkgs+=(orchard-desktop orchard-branding orchard-themes)
+    say "Installing ${pkgs[*]}"
+    run env DEBIAN_FRONTEND=noninteractive apt-get install -y -o Dpkg::Options::=--force-confold "${pkgs[@]}"
+
+    if [[ $desktop -eq 1 ]]; then
+        # The glass blur costs GPU time the AI model needs: new accounts start with
+        # "Reduce transparency" on (Frost). It can be switched in Control Centre.
+        run install -D -m 0644 /dev/null /etc/skel/.config/orchard/reduce-transparency
+        local u home
+        while IFS=: read -r u _ uid _ _ home _; do
+            [[ $uid -ge 1000 && $uid -lt 60000 && -d $home ]] || continue
+            run install -D -m 0644 -o "$u" /dev/null "$home/.config/orchard/reduce-transparency"
+        done < /etc/passwd
+        say "Log out, then pick the Xfce session on the login screen for the Orchard desktop."
+    fi
+
+    if [[ $ai -eq 1 ]]; then
+        say "Installing the Ollama runtime"
+        run orchard-ai setup
+        [[ $DRY -eq 1 ]] || ollama_gpu_fix
+    fi
+
+    echo
+    say "Orchard is installed on this Jetson."
+    echo "  Model for $(ram_gb) GB shared memory: $(ORCHARD_JETSON=1 orchard-ai recommend 2>/dev/null | sed -n 's/^Recommended: //p' || true)"
+    echo "  Get it with:   orchard-ai pull MODEL"
+    echo "  Check the GPU: orchard-jetson-setup ai-check"
+    echo "  Updates:       Orchard Autopilot (security fixes install by themselves)"
+    echo "  Faster AI:     a higher power mode (see: nvpmodel -q, and the modes in /etc/nvpmodel.conf)"
+}
+
+case "${1:-help}" in
+    check) check ;;
+    install) shift; install_orchard "$@" ;;
+    ai-check) ai_check ;;
+    -h|--help|help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) echo "unknown command: $1 (try: orchard-jetson-setup help)" >&2; exit 2 ;;
+esac

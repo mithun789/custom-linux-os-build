@@ -73,6 +73,18 @@ fi
 if [[ $ARCH == arm64 && $MODE == core ]]; then
     check "jetson setup present" orchard-jetson-setup --help
     check "jetson check runs off a Jetson" sh -c 'orchard-jetson-setup check; test $? -eq 2'
+    # A pretend Orin Nano with JetPack 7.2 (no Jetson hardware in CI).
+    mkdir -p /tmp/jetson
+    printf '# R39 (release), REVISION: 2.0, GCID: 0, BOARD: generic, EABI: aarch64\n' > /tmp/jetson/release
+    printf 'NVIDIA Jetson Orin Nano Engineering Reference Developer Kit Super\0' > /tmp/jetson/model
+    export ORCHARD_JETSON_RELEASE_FILE=/tmp/jetson/release ORCHARD_JETSON_MODEL_FILE=/tmp/jetson/model
+    check "jetson check on JetPack 7.2" orchard-jetson-setup check
+    check "jetson install plan" sh -c 'orchard-jetson-setup install --dry-run --desktop | tee /dev/stderr | grep -q "apt-get install -y .*orchard-jetson"'
+    check "jetson model advice" sh -c 'ORCHARD_JETSON=1 orchard-ai recommend | grep -q "shared by the CPU and the GPU"'
+    printf '# R36 (release), REVISION: 4.3\n' > /tmp/jetson/release
+    printf 'UBUNTU_CODENAME=jammy\n' > /tmp/jetson/os-release
+    check "JetPack 6 is refused" sh -c 'ORCHARD_JETSON_OS_RELEASE=/tmp/jetson/os-release orchard-jetson-setup check; test $? -eq 1'
+    unset ORCHARD_JETSON_RELEASE_FILE ORCHARD_JETSON_MODEL_FILE
 fi
 
 # Same version again (what apt does on a reinstall), then an update to a newer build.
