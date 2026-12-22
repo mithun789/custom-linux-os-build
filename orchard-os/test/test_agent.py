@@ -11,6 +11,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 LIB = Path(__file__).resolve().parent.parent / "overlay" / "usr" / "lib" / "orchard"
 sys.path.insert(0, str(LIB))
@@ -436,6 +437,45 @@ class Autopilot(unittest.TestCase):
         p = ap.build_plan(sim)
         self.assertEqual(p["orchard_updates"], ["orchard-ai"])
         self.assertTrue(any("1 Orchard tool updates" in s for s in p["steps"]))
+
+    def test_security_updates_are_picked_out(self):
+        p = ap.build_plan(SIM, URIS)
+        self.assertEqual([u["name"] for u in ap.security_updates(p)], ["libssl3t64"])
+
+    def test_security_auto_setting(self):
+        conf = Path(self.tmp.name) / "autopilot.conf"
+        with mock.patch.object(ap, "CONF_FILE", conf):
+            self.assertEqual(ap.load_conf()["SECURITY_AUTO"], "yes")
+            conf.write_text("# mine\nNOTIFY=no\nSECURITY_AUTO=yes\n")
+            ap.set_conf("SECURITY_AUTO", "no")
+            self.assertEqual(conf.read_text(), "# mine\nNOTIFY=no\nSECURITY_AUTO=no\n")
+            self.assertEqual(ap.load_conf()["SECURITY_AUTO"], "no")
+            ap.set_conf("MIN_BATTERY", "50")
+            self.assertEqual(ap.load_conf()["MIN_BATTERY"], "50")
+
+    def test_security_run_respects_the_switch(self):
+        conf = Path(self.tmp.name) / "autopilot.conf"
+        conf.write_text("SECURITY_AUTO=no\n")
+        with mock.patch.object(ap, "CONF_FILE", conf), mock.patch.object(ap, "need_root"), \
+             mock.patch.object(ap, "gather") as gather:
+            self.assertEqual(ap.main(["security", "--timer"]), 0)
+            gather.assert_not_called()
+
+    def test_security_run_installs_with_restore_point(self):
+        plan = ap.build_plan(SIM, URIS)
+        healthy = {"failed_units": [], "dpkg_ok": True, "display_manager": "active", "network": "connected"}
+        with mock.patch.object(ap, "need_root"), mock.patch.object(ap, "is_live", return_value=False), \
+             mock.patch.object(ap, "gather", return_value=plan), \
+             mock.patch.object(ap, "preflight", return_value=[]), \
+             mock.patch.object(ap, "health_snapshot", return_value=healthy), \
+             mock.patch.object(ap, "make_snapshot", return_value=("2026-12-22_10-00-00", "")) as snap, \
+             mock.patch.object(ap, "install_security", return_value=0) as inst, \
+             mock.patch.object(ap, "CONF_FILE", Path(self.tmp.name) / "none.conf"):
+            self.assertEqual(ap.main(["security", "--timer"]), 0)
+            snap.assert_called_once()
+            inst.assert_called_once_with(["libssl3t64"])
+        notice = json.loads((ap.STATE_DIR / "notice.json").read_text())
+        self.assertEqual(notice["title"], "Security fixes installed")
 
     def test_up_to_date(self):
         p = ap.build_plan("")

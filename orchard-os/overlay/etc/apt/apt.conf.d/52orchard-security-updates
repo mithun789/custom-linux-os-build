@@ -1,0 +1,5 @@
+// Orchard Autopilot installs security fixes itself (orchard-security-updates.timer):
+// it makes a restore point first and checks the system's health afterwards, and
+// you can turn it off in Control Centre. So apt's own daily run of
+// unattended-upgrade stays off; Autopilot calls unattended-upgrade directly.
+APT::Periodic::Unattended-Upgrade "0";

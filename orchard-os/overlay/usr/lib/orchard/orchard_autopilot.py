@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """Orchard Autopilot: keeps Orchard OS up to date without breaking it.
 
-It checks for updates by itself and plans them, but never installs anything
-until you say yes. Before installing it makes a restore point, afterwards it
-checks the system's health, and after a restart it checks again. If something
-broke, it tells you and offers to roll back to the restore point.
+It checks for updates by itself and plans them. Security fixes install by
+themselves once a day (you can turn that off); everything else waits until you
+say yes. Before installing it makes a restore point, afterwards it checks the
+system's health, and after a restart it checks again. If something broke, it
+tells you and offers to roll back to the restore point.
 
   orchard-autopilot check            what can be updated (no changes)
   orchard-autopilot plan [--explain] the update plan with its risk; --explain asks the AI
   orchard-autopilot apply [--yes]    make a restore point, install, check health
   orchard-autopilot rollback [NAME]  go back to a restore point (asks first, then restarts)
   orchard-autopilot release-upgrade  move to the next Ubuntu LTS base (asks first)
+  orchard-autopilot security         install security fixes now (restore point first)
+  orchard-autopilot security-auto [on|off]
+                                     security fixes install by themselves once a day (default on)
   orchard-autopilot status           last runs and any pending checks
   orchard-autopilot gui              review and install updates in a window
 
@@ -41,6 +45,10 @@ DEFAULTS = {
     "CHECK_ORCHARD_RELEASES": "yes",  # look for a newer Orchard OS release on GitHub
     "REPO": "mithun789/custom-linux-os-build",
     "MIN_BATTERY": "30",             # do not update on battery below this percentage
+    "SECURITY_AUTO": "yes",          # install security fixes by themselves once a day
+    # With "yes", automatic security fixes wait when no restore point can be made.
+    # The default installs them anyway (and says so): an unpatched system is the bigger risk.
+    "SECURITY_NEED_RESTORE_POINT": "no",
 }
 # Packages whose removal would leave the desktop or the system broken.
 CORE_PACKAGES = re.compile(r"^(linux-image|linux-generic|systemd|udev|libc6|grub|shim|lightdm|xfce4|"
@@ -80,6 +88,25 @@ def load_conf():
                 k, v = line.split("=", 1)
                 conf[k.strip()] = v.strip().strip('"')
     return conf
+
+
+def set_conf(key, value):
+    """Change one setting in /etc/orchard/autopilot.conf, keeping the rest of the file."""
+    lines = CONF_FILE.read_text().splitlines() if CONF_FILE.exists() else [
+        "# Orchard Autopilot settings. Defaults are in orchard-autopilot itself."]
+    out, done = [], False
+    for line in lines:
+        if re.match(rf"^\s*{re.escape(key)}\s*=", line):
+            if not done:
+                out.append(f"{key}={value}")
+                done = True
+            continue
+        out.append(line)
+    if not done:
+        out.append(f"{key}={value}")
+    CONF_FILE.parent.mkdir(parents=True, exist_ok=True)
+    CONF_FILE.write_text("\n".join(out) + "\n")
+    os.chmod(CONF_FILE, 0o644)
 
 
 def os_info():
@@ -602,10 +629,14 @@ def cmd_refresh(args):
         sys.exit("orchard-autopilot refresh runs from its systemd timer as root")
     plan = gather(refresh=True)
     log("refresh", count=plan["count"], security=plan["security_count"], risk=plan["risk"])
-    if not plan["up_to_date"] and load_conf()["NOTIFY"] == "yes":
+    conf = load_conf()
+    if not plan["up_to_date"] and conf["NOTIFY"] == "yes":
+        auto = conf["SECURITY_AUTO"] == "yes" and plan["security_count"]
+        note = " Security fixes install by themselves." if auto else ""
         notify_users("Updates are ready",
                      f"{plan['count']} updates ({plan['security_count']} security), risk {plan['risk']}. "
-                     "Review them in Orchard Autopilot.", urgent=plan["security_count"] > 0)
+                     f"Review them in Orchard Autopilot.{note}",
+                     urgent=plan["security_count"] > 0 and not auto)
     return 0
 
 
@@ -664,6 +695,97 @@ def cmd_gui(args):
             subprocess.Popen([term, "--title=Orchard Autopilot", "-x", "bash", "-c", inner])
         else:
             subprocess.call(["bash", "-c", inner])
+    return 0
+
+
+def security_updates(plan):
+    """The updates in a plan that come from the -security pocket."""
+    return [p for p in plan["packages"] if p.get("security")]
+
+
+def install_security(names):
+    """Install security fixes. unattended-upgrade picks exactly the security
+    origins (as on Ubuntu and Mint); without it, only the listed packages are upgraded."""
+    if shutil.which("unattended-upgrade"):
+        cmd = ["unattended-upgrade", "-v"]
+    else:
+        cmd = ["apt-get", "-y", "-o", "Dpkg::Options::=--force-confold", "install", "--only-upgrade"] + names
+    return subprocess.call(cmd, env={**os.environ, **APT_ENV})
+
+
+def cmd_security(args):
+    """Daily timer (or by hand): install security fixes with a restore point and health check."""
+    need_root(sys.argv[1:])
+    conf = load_conf()
+    if args.timer and conf["SECURITY_AUTO"] != "yes":
+        log("security", result="off")
+        return 0
+    if is_live():
+        print("Security fixes are not installed in the live session.")
+        return 0
+    plan = gather(refresh=True)
+    sec = security_updates(plan)
+    if not sec:
+        print("No security fixes are waiting.")
+        log("security", result="up-to-date")
+        return 0
+    names = [p["name"] for p in sec]
+    print(f"{len(sec)} security fixes: {', '.join(names[:12])}" + (" ..." if len(names) > 12 else ""))
+    problems = preflight(plan)
+    if problems:
+        # Try again at the next run (battery, disk space, another install running).
+        print("Not now:\n  - " + "\n  - ".join(problems))
+        log("security", result="postponed", problems=problems, count=len(sec))
+        return 5
+    before = health_snapshot()
+    snapshot, why = make_snapshot(f"Before security fixes {dt.date.today()}")
+    if snapshot:
+        print(f"Restore point {snapshot} is ready.")
+    elif conf["SECURITY_NEED_RESTORE_POINT"] == "yes":
+        log("security", result="snapshot-failed", reason=why, count=len(sec))
+        notify_users("Security fixes are waiting",
+                     f"Autopilot could not make a restore point ({why}), so {len(sec)} security fixes "
+                     "were not installed. Open Orchard Autopilot to install them.", urgent=True)
+        return 6
+    else:
+        print(f"No restore point ({why}); installing the security fixes anyway.")
+    code = install_security(names)
+    after = health_snapshot()
+    problems = compare_health(before, after)
+    if code != 0:
+        problems.insert(0, f"the security update stopped with an error (exit code {code})")
+    reboot = Path("/var/run/reboot-required").exists()
+    rec = log("security", result="problems" if problems else "ok", snapshot=snapshot, count=len(sec),
+              packages=names[:40], problems=problems, reboot=reboot, timer=bool(args.timer))
+    if reboot and code == 0:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        PENDING_FILE.write_text(json.dumps({"snapshot": snapshot, "started": rec["time"], "boots": 0,
+                                            "before": before}))
+    if problems:
+        notify_users("Security fixes: something looks wrong",
+                     "; ".join(problems) + (f". Roll back with: sudo orchard-autopilot rollback {snapshot}"
+                                            if snapshot else ""), urgent=True)
+        print("\nSomething looks wrong:\n  - " + "\n  - ".join(problems))
+        return 7
+    restart = " Restart when it suits you to finish." if reboot else ""
+    notify_users("Security fixes installed",
+                 f"Autopilot installed {len(sec)} security fixes"
+                 + (" after making a restore point." if snapshot else " (no restore point could be made).")
+                 + restart)
+    print(f"\nDone: {len(sec)} security fixes installed.{restart}")
+    return 0
+
+
+def cmd_security_auto(args):
+    if args.state is None:
+        on = load_conf()["SECURITY_AUTO"] == "yes"
+        print("on" if on else "off")
+        return 0
+    need_root(sys.argv[1:])
+    set_conf("SECURITY_AUTO", "yes" if args.state == "on" else "no")
+    log("security-auto", state=args.state)
+    print("Security fixes " + ("install by themselves once a day." if args.state == "on"
+                               else "wait for you in Orchard Autopilot."))
     return 0
 
 
@@ -732,6 +854,10 @@ def main(argv=None):
     sub.add_parser("release-upgrade")
     p = sub.add_parser("status")
     p.add_argument("--json", action="store_true")
+    p = sub.add_parser("security")
+    p.add_argument("--timer", action="store_true", help="run from the daily timer (respects SECURITY_AUTO)")
+    p = sub.add_parser("security-auto")
+    p.add_argument("state", nargs="?", choices=["on", "off"])
     sub.add_parser("boot-check")
     sub.add_parser("refresh")
     p = sub.add_parser("watch")
@@ -740,7 +866,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
     handlers = {"check": cmd_check, "plan": cmd_plan, "apply": cmd_apply, "rollback": cmd_rollback,
                 "release-upgrade": cmd_release_upgrade, "status": cmd_status, "boot-check": cmd_boot_check,
-                "refresh": cmd_refresh, "watch": cmd_watch, "gui": cmd_gui}
+                "refresh": cmd_refresh, "watch": cmd_watch, "gui": cmd_gui, "security": cmd_security,
+                "security-auto": cmd_security_auto}
     if not args.cmd:
         ap.print_help()
         return 2

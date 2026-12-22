@@ -29,7 +29,7 @@ debs() {  # debs PKG... -> paths of the built files for this architecture
 # Services do not start in a container.
 printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d && chmod +x /usr/sbin/policy-rc.d
 apt-get update -q
-apt-get install -y -q --no-install-recommends ca-certificates gpg >/dev/null
+apt-get install -y -q --no-install-recommends ca-certificates gpg systemd >/dev/null
 
 if [[ $MODE == desktop ]]; then
     PKGS=(orchard-os orchard-desktop orchard-ai orchard-system orchard-branding orchard-identity orchard-themes orchard-archive-keyring)
@@ -47,8 +47,11 @@ check "os-release diversion" sh -c 'dpkg-divert --listpackage /usr/lib/os-releas
 check "orchard tools on PATH" sh -c 'command -v orchard-agent orchard-ai orchard-autopilot orchard-doctor orchard-repo'
 check "agent runs" orchard-agent --version
 check "autopilot plan" sh -c 'orchard-autopilot plan --json --offline | python3 -c "import json,sys; d=json.load(sys.stdin); assert \"steps\" in d"'
-check "autopilot timer enabled" systemctl is-enabled orchard-autopilot.timer
-check "guard timer enabled" systemctl is-enabled orchard-guard.timer
+check "autopilot timer enabled" systemctl --root=/ is-enabled orchard-autopilot.timer
+check "guard timer enabled" systemctl --root=/ is-enabled orchard-guard.timer
+check "security fixes timer enabled" systemctl --root=/ is-enabled orchard-security-updates.timer
+check "security fixes on by default" sh -c 'test "$(orchard-autopilot security-auto)" = on'
+check "apt's own unattended run off" sh -c "apt-config dump | grep -q 'APT::Periodic::Unattended-Upgrade \"0\"'"
 check "journald setting" test -f /etc/systemd/journald.conf.d/orchard.conf
 check "orchard-repo status" orchard-repo status
 if [[ -f "$(debs orchard-archive-keyring)" ]]; then

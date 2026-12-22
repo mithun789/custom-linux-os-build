@@ -232,6 +232,8 @@ auditd
 
 # --- Restore points ---
 timeshift
+# Security fixes engine; Orchard Autopilot runs it with a restore point.
+unattended-upgrades
 
 # --- AI agent and voice assistant runtime ---
 python3-venv

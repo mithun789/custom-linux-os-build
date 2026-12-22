@@ -110,6 +110,18 @@ class Control(unittest.TestCase):
             self.assertEqual(oc.main(["wifi", "on"]), 1)
         self.assertEqual(oc.main(["nonsense", "on"]), 2)
 
+    def test_security_fixes_switch(self):
+        conf = Path(self.home) / "autopilot.conf"
+        with mock.patch.object(oc, "AUTOPILOT_CONF", conf), \
+             mock.patch.object(oc.shutil, "which", return_value="/usr/bin/orchard-autopilot"):
+            self.assertTrue(oc.security_get())          # on by default, no file yet
+            conf.write_text("NOTIFY=yes\nSECURITY_AUTO=no\n")
+            self.assertFalse(oc.security_get())
+            calls = []
+            with mock.patch.object(oc, "sh", side_effect=lambda c, timeout=10: (calls.append(c), (0, ""))[1]):
+                self.assertEqual(oc.main(["security", "on"]), 0)
+            self.assertEqual(calls, [["pkexec", "orchard-autopilot", "security-auto", "on"]])
+
     def test_night_light_remembers_and_restores(self):
         calls = []
 

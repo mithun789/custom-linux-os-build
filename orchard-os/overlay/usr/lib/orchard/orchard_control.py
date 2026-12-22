@@ -9,7 +9,7 @@ one click from the menu bar (or Super+S), without opening System Settings.
   orchard-control status [--json] print every setting
   orchard-control SETTING on|off|toggle
       SETTING is one of: wifi, bluetooth, dark, dnd, nightlight,
-      transparency, largetext
+      transparency, largetext, security (security fixes install by themselves)
 
 The command line works without a display for the settings that do not
 need one, so the panel and the tests share the same code.
@@ -133,6 +133,25 @@ def largetext_set(on):
     return xfconf_set("xsettings", "/Xft/DPI", "int", LARGE_DPI if on else NORMAL_DPI)
 
 
+AUTOPILOT_CONF = Path("/etc/orchard/autopilot.conf")
+
+
+def security_get():
+    """True when Autopilot installs security fixes by itself (the default)."""
+    if not shutil.which("orchard-autopilot"):
+        return None
+    try:
+        found = re.findall(r'^\s*SECURITY_AUTO\s*=\s*"?(\w+)', AUTOPILOT_CONF.read_text(), re.M)
+    except OSError:
+        found = []
+    return (found[-1] if found else "yes") == "yes"
+
+
+def security_set(on):
+    # A system setting: pkexec asks for the administrator password.
+    return sh(["pkexec", "orchard-autopilot", "security-auto", "on" if on else "off"], timeout=120)[0] == 0
+
+
 SETTINGS = {
     # key: (label, icon, get, set)
     "wifi": ("Wi-Fi", "network-wireless-symbolic", wifi_get, wifi_set),
@@ -142,6 +161,7 @@ SETTINGS = {
     "nightlight": ("Night light", "night-light-symbolic", nightlight_get, nightlight_set),
     "transparency": ("Reduce transparency", "view-reveal-symbolic", transparency_get, transparency_set),
     "largetext": ("Larger text", "format-text-larger-symbolic", largetext_get, largetext_set),
+    "security": ("Security fixes", "security-high-symbolic", security_get, security_set),
 }
 
 
