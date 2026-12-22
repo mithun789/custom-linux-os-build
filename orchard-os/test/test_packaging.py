@@ -60,6 +60,14 @@ class Layout(unittest.TestCase):
         self.assertIn(f'VERSION_ID="{conf["ORCHARD_VERSION"]}"', osr)
         self.assertIn(conf["ORCHARD_CODENAME"], osr)
 
+    def test_version_is_the_same_everywhere(self):
+        v = bd.orchard_conf()["ORCHARD_VERSION"]
+        self.assertIn(f"Orchard OS {v} ", (ROOT / "overlay/etc/issue.orchard").read_text())
+        self.assertEqual((ROOT / "overlay/etc/issue.net.orchard").read_text().strip(), f"Orchard OS {v}")
+        brand = (ROOT / "overlay/etc/calamares/branding/orchard/branding.desc").read_text()
+        self.assertIn(f'shortVersion:        "{v}"', brand)
+        self.assertIn(f'versionedName:       "Orchard OS {v}"', brand)
+
     def test_grub_dropin_keeps_kernel_options_alone(self):
         cfg = (ROOT / "overlay/etc/default/grub.d/50-orchard.cfg").read_text()
         self.assertNotIn("GRUB_CMDLINE", cfg)  # the installer writes those in /etc/default/grub
