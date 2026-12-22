@@ -286,6 +286,13 @@ def test_live_and_install(iso, work, out, do_install):
                                      "orchard-system orchard-themes | grep -vc 'install ok installed' | grep -qx 0",
             "live-security-fixes-timer": "systemctl is-enabled orchard-security-updates.timer && "
                                          "test \"$(orchard-autopilot security-auto)\" = on && command -v unattended-upgrade",
+            "live-typing-sinhala-tamil": "test -f /usr/share/m17n/si-wijesekera.mim -a -f /usr/share/m17n/ta-lk-renganathan.mim && "
+                                         "command -v ibus && locale -a | grep -qi '^si_LK' && "
+                                         "dconf read /desktop/ibus/general/hotkey/triggers | grep -q Super",
+            "live-accessibility": "command -v orca onboard",
+            "live-power-modes": "powerprofilesctl get",
+            "live-printers": "command -v hp-setup && test -d /usr/share/ppd -o -d /usr/lib/cups/driver",
+            "live-control-centre": "orchard-control status | tee /dev/stderr | grep -q 'Power mode'",
             "live-orchard-desktop-defaults": "grep -q WhiteSur-Light /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml",
         }
         for name, cmd in checks.items():
@@ -380,6 +387,8 @@ def test_installed(disk, work, out):
                 f"installed-{fw}-autopilot-plan": "orchard-autopilot plan --offline",
                 f"installed-{fw}-security-fixes": "systemctl is-enabled orchard-security-updates.timer && "
                                                   "apt-config dump | grep -q 'APT::Periodic::Unattended-Upgrade \"0\"'",
+                f"installed-{fw}-password-rule": "grep -q 'minlen = 8' /etc/security/pwquality.conf.d/50-orchard.conf && "
+                                                 "grep -q pam_pwquality /etc/pam.d/common-password",
                 f"installed-{fw}-orchard-packages": "dpkg-query -W -f '${Status}' orchard-os | grep -q 'install ok installed'",
                 f"installed-{fw}-signed-boot-files": "echo orchard123 | sudo -S test -f /boot/efi/EFI/ubuntu/shimx64.efi -a "
                                                       "-f /boot/efi/EFI/BOOT/BOOTX64.EFI",
