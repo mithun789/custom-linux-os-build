@@ -1,4 +1,5 @@
-/* Orchard Launchpad: full-screen app grid over a dimmed, blurred desktop. */
+/* Orchard Launchpad: full-screen app grid over the dimmed, blurred wallpaper
+   (orchard-launchpad passes the picture; see orchard_launchpad_bg.py). */
 * {
     bg:     #10141CB0;
     fg:     #FFFFFF;

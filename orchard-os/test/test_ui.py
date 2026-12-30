@@ -320,5 +320,61 @@ class DesktopFiles(unittest.TestCase):
         self.assertIn('SidebarBackground:        "#EDEFF3"', brand)
 
 
+class LaunchpadBackground(unittest.TestCase):
+    """Launchpad draws the blurred wallpaper itself instead of rofi's see-through
+    mode, which showed a flat dark sheet in VMs without 3D acceleration."""
+
+    def test_launcher_passes_the_picture_to_rofi(self):
+        lp = (OVERLAY / "usr" / "bin" / "orchard-launchpad").read_text()
+        self.assertIn("orchard_launchpad_bg.py", lp)
+        self.assertIn('background-image: url(\\"$pic\\", both)', lp)
+        # The tint moves to mainbox, so the picture shows through it.
+        self.assertIn("mainbox { background-color: @bg;", lp)
+        rasi = (OVERLAY / "usr" / "share" / "orchard" / "rofi" / "launchpad.rasi").read_text()
+        self.assertIn("bg:     #10141CB0;", rasi)
+
+    def test_picture_is_made_cached_and_tidied(self):
+        try:
+            import gi
+            gi.require_version("GdkPixbuf", "2.0")
+            from gi.repository import GdkPixbuf
+        except (ImportError, ValueError):
+            self.skipTest("GdkPixbuf not installed")
+        import orchard_launchpad_bg as lb
+        with tempfile.TemporaryDirectory() as tmp:
+            wall = Path(tmp) / "wall.png"
+            pix = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 64, 40)
+            pix.fill(0x3080C0FF)  # a blue the blur must keep, in RGB order
+            pix.savev(str(wall), "png", [], [])
+            with mock.patch.object(lb, "CACHE", Path(tmp) / "cache"), \
+                    mock.patch.object(lb, "wallpaper", return_value=str(wall)):
+                out = []
+                with mock.patch("builtins.print", side_effect=lambda *a, **k: out.append(a[0])):
+                    self.assertEqual(lb.main(["--size", "320x200"]), 0)
+                    self.assertEqual(lb.main(["--size", "320x200"]), 0)  # cached
+                self.assertEqual(out[0], out[1])
+                made = GdkPixbuf.Pixbuf.new_from_file(str(out[0]))
+                self.assertEqual((made.get_width(), made.get_height()), (320, 200))
+                r, g, b = made.get_pixels()[(100 * made.get_rowstride()) + 160 * made.get_n_channels():][:3]
+                self.assertEqual((r, g, b), (0x30, 0x80, 0xC0))
+                for i in range(lb.KEEP + 3):
+                    lb.main(["--size", f"{100 + i}x80"])
+                self.assertLessEqual(len(list((Path(tmp) / "cache").glob("bg-*.png"))), lb.KEEP)
+
+    def test_no_wallpaper_means_no_picture(self):
+        import orchard_launchpad_bg as lb
+        with mock.patch.object(lb, "wallpaper", return_value=None):
+            self.assertEqual(lb.main([]), 1)
+
+    def test_wallpaper_read_from_xfdesktop(self):
+        import orchard_launchpad_bg as lb
+        with tempfile.NamedTemporaryFile(suffix=".png") as f:
+            listing = (f"/backdrop/screen0/monitorVirtual-1/workspace0/image-style  5\n"
+                       f"/backdrop/screen0/monitorVirtual-1/workspace0/last-image   {f.name}\n")
+            run = mock.Mock(return_value=mock.Mock(stdout=listing))
+            with mock.patch.object(lb.subprocess, "run", run):
+                self.assertEqual(lb.wallpaper(), f.name)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
