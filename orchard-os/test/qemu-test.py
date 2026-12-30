@@ -22,6 +22,7 @@ Usage:
 import argparse
 import base64
 import os
+import re
 import shlex
 import shutil
 import socket
@@ -295,6 +296,7 @@ def test_live_and_install(iso, work, out, do_install):
             "live-control-centre": "orchard-control status | tee /dev/stderr | grep -q 'Power mode'",
             "live-orchard-desktop-defaults": "grep -q WhiteSur-Light /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml",
         }
+        checks.update(accounts_daemon_checks("live", "sudo"))
         for name, cmd in checks.items():
             record(name, vm.run(cmd) == 0)
         # Diagnostics for the desktop compositor.
@@ -394,6 +396,7 @@ def test_installed(disk, work, out):
                                                       "-f /boot/efi/EFI/BOOT/BOOTX64.EFI",
                 f"installed-{fw}-no-live-package": "! dpkg-query -W -f '${Status}' orchard-live 2>/dev/null | grep -q 'ok installed'",
             }
+            checks.update(accounts_daemon_checks(f"installed-{fw}", "echo orchard123 | sudo -S"))
             if fw == "secureboot":
                 checks[f"installed-{fw}-state"] = SB_CHECK
             for name, cmd in checks.items():
@@ -412,6 +415,22 @@ def test_installed(disk, work, out):
 
 
 GUI_USER, GUI_PASS = "tester", "Orchard-2026!x"
+
+
+def accounts_daemon_checks(prefix, sudo):
+    """accounts-daemon started cleanly this boot, and its sandbox copes without /run/systemd/seats.
+
+    Before Orchard's drop-in it could start before systemd-logind had made
+    /run/systemd/seats and fail with 226/NAMESPACE; the login screen then had
+    to start it again over D-Bus. The second check takes the folder away for a
+    moment and restarts the service, which failed every time without the fix.
+    """
+    clean = (f"systemctl is-active accounts-daemon && ! {{ {sudo} journalctl -b -u accounts-daemon --no-pager | "
+             "grep -E 'NAMESPACE|mount namespacing|Failed to start'; }")
+    no_seats = (f"{sudo} sh -c 'mv /run/systemd/seats /run/systemd/seats.orchard-test && "
+                "systemctl restart accounts-daemon; rc=$?; mv /run/systemd/seats.orchard-test /run/systemd/seats; exit $rc' && "
+                "systemctl is-active accounts-daemon")
+    return {f"{prefix}-accounts-daemon": clean, f"{prefix}-accounts-daemon-no-seats": no_seats}
 
 
 def test_gui_install(iso, work, out):
@@ -518,6 +537,7 @@ def test_gui_install(iso, work, out):
             "gui-installed-lightdm": "systemctl is-active lightdm",
             "gui-installed-no-install-icon": "! ls ~/.config/plank/dock1/launchers/ /etc/skel/.config/plank/dock1/launchers/ | grep -i install",
         }
+        checks.update(accounts_daemon_checks("gui-installed", f"echo '{GUI_PASS}' | sudo -S"))
         for name, cmd in checks.items():
             record(name, vm.run(cmd, timeout=180) == 0)
         time.sleep(20 * SLOW)
@@ -527,6 +547,45 @@ def test_gui_install(iso, work, out):
         record("gui-installed-boot", False, f"timeout: {str(exc).splitlines()[0]}")
     finally:
         vm.kill()
+
+def mean_rgb(png, box):
+    """Average colour of a box (fractions x0, y0, x1, y1 of the picture) in a screenshot."""
+    try:
+        size = subprocess.run(["identify", "-format", "%w %h", str(png)], capture_output=True, text=True).stdout.split()
+        w, h = int(size[0]), int(size[1])
+        x0, y0, x1, y1 = int(box[0] * w), int(box[1] * h), int(box[2] * w), int(box[3] * h)
+        out = subprocess.run(["convert", str(png), "-crop", f"{x1 - x0}x{y1 - y0}+{x0}+{y0}", "+repage",
+                              "-resize", "1x1!", "-depth", "8", "txt:-"], capture_output=True, text=True).stdout
+        m = re.search(r"\(\s*([\d.]+)%?,\s*([\d.]+)%?,\s*([\d.]+)%?", out.splitlines()[-1])
+        return tuple(float(v) for v in m.groups())
+    except (IndexError, ValueError, AttributeError, OSError):
+        return None
+
+
+# Launchpad's dimming over the wallpaper: launchpad.rasi's bg, #10141C at 0xB0/255.
+LAUNCHPAD_TINT, LAUNCHPAD_ALPHA = (16, 20, 28), 0xB0 / 255
+# A strip at the left edge: wallpaper on the desktop, empty margin in Launchpad.
+LAUNCHPAD_STRIP = (0.01, 0.2, 0.06, 0.8)
+
+
+def launchpad_see_through(desktop_png, launchpad_png):
+    """(ok, detail): Launchpad shows the dimmed wallpaper, not a flat dark sheet.
+
+    In VMs without 3D acceleration rofi drew its see-through backdrop solid,
+    so the whole screen was the tint colour. Only meaningful when the
+    wallpaper is light enough for the two to differ (the light appearance)."""
+    desk, pad = mean_rgb(desktop_png, LAUNCHPAD_STRIP), mean_rgb(launchpad_png, LAUNCHPAD_STRIP)
+    if desk is None or pad is None:
+        return False, "could not read the screenshots"
+    want = tuple((1 - LAUNCHPAD_ALPHA) * d + LAUNCHPAD_ALPHA * t for d, t in zip(desk, LAUNCHPAD_TINT))
+    off = max(abs(a - b) for a, b in zip(pad, want))
+    from_tint = max(abs(a - b) for a, b in zip(pad, LAUNCHPAD_TINT))
+    detail = (f"strip {tuple(round(v) for v in pad)}, expected about {tuple(round(v) for v in want)} "
+              f"from the desktop {tuple(round(v) for v in desk)}")
+    # Red and blue swapped (a picture drawn in the wrong pixel order) also fails.
+    order_ok = abs(want[2] - want[0]) < 8 or (pad[2] - pad[0]) * (want[2] - want[0]) > 0
+    return off <= 22 and from_tint >= 20 and order_ok, detail
+
 
 # Windows shown in the UI tour: (screenshot name, command, process to stop afterwards).
 # pkill -f patterns use [x]yz so they don't match (and kill) the shell running them.
@@ -596,6 +655,9 @@ def test_ui_tour(iso, work, out):
                     vm.run(f"({env} {cmd} >/tmp/ui-{name}.log 2>&1 &)")
                     time.sleep(SLOW_WINDOWS.get(name, 10) * SLOW)
                     vm.screenshot(out / f"ui-{tag}-{name}.png")
+                    if name == "launchpad" and theme == "light":
+                        ok, detail = launchpad_see_through(out / f"ui-{tag}-desktop.png", out / f"ui-{tag}-launchpad.png")
+                        record(f"ui-{tag}-launchpad-see-through", ok, detail)
                     vm.run(f"{env} sh -c {shlex.quote(stop)} >/dev/null 2>&1; true")
                     # Close whatever the step left open (dialogs that outlive their tool).
                     vm.run(f"{env} sh -c {shlex.quote(CLOSE_ALL)} >/dev/null 2>&1; true")

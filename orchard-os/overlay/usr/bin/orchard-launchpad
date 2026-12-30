@@ -2,5 +2,13 @@
 # Launchpad: full-screen grid of apps (F4, or the Dock). Settings panels are
 # left out, as on macOS; they live in System Settings.
 pkill -x rofi && exit 0
-exec rofi -show drun -theme /usr/share/orchard/rofi/launchpad.rasi -drun-display-format "{name}" \
+# The grid sits over the blurred wallpaper, drawn by Launchpad itself
+# (orchard_launchpad_bg.py explains why rofi's own see-through mode showed a
+# flat dark sheet in VMs without 3D). With no wallpaper it opens as before.
+bg=()
+if pic="$(python3 /usr/lib/orchard/orchard_launchpad_bg.py 2>/dev/null)" && [[ -f "$pic" && "$pic" != *'"'* ]]; then
+    bg=(-theme-str "window { background-image: url(\"$pic\", both); background-color: transparent; padding: 0; }
+                    mainbox { background-color: @bg; padding: 6% 12%; }")
+fi
+exec rofi -show drun -theme /usr/share/orchard/rofi/launchpad.rasi "${bg[@]}" -drun-display-format "{name}" \
     -drun-categories "AudioVideo,Audio,Video,Development,Education,Game,Graphics,Network,Office,Science,Utility,System" "$@"
