@@ -54,6 +54,22 @@ class Layout(unittest.TestCase):
                     continue  # moved aside on purpose, nothing replaces it
                 self.assertEqual(shipped.get(p), pkg, p)
 
+    def test_accounts_daemon_waits_for_logind(self):
+        # accounts-daemon failed with 226/NAMESPACE when it started before
+        # systemd-logind had made /run/systemd/seats.
+        rel = "etc/systemd/system/accounts-daemon.service.d/50-orchard.conf"
+        self.assertEqual(bd.package_for(rel), ("orchard-system", rel))
+        lines = [l.strip() for l in (ROOT / "overlay" / rel).read_text().splitlines()
+                 if l.strip() and not l.startswith("#")]
+        self.assertIn("After=systemd-logind.service", lines)
+        ro = [l for l in lines if l.startswith("ReadOnlyPaths=")]
+        self.assertEqual(ro[0], "ReadOnlyPaths=", "the stock list must be reset first")
+        paths = " ".join(l.split("=", 1)[1] for l in ro).split()
+        self.assertIn("-/run/systemd/seats/", paths)
+        self.assertNotIn("/run/systemd/seats/", paths)
+        for p in ("/usr/share/accountsservice/interfaces/", "/usr/share/dbus-1/interfaces/", "-/var/log/wtmp"):
+            self.assertIn(p, paths)
+
     def test_os_release_matches_the_build_version(self):
         conf = bd.orchard_conf()
         osr = (ROOT / "overlay/usr/lib/os-release.orchard").read_text()
