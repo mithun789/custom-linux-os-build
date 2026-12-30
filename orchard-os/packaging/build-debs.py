@@ -154,7 +154,7 @@ PACKAGES = {
                     "xfce4-appmenu-plugin", "xfce4-power-manager", "appmenu-gtk3-module",
                     "appmenu-registrar", "plank", "picom", "rofi", "zenity", "dconf-cli", "xdotool",
                     "wmctrl", "libnotify-bin", "jq", "fonts-inter", "fonts-jetbrains-mono",
-                    "xdg-user-dirs", "x11-xserver-utils"],
+                    "xdg-user-dirs", "x11-xserver-utils", "x11-utils"],
         "recommends": ["orchard-ai (= {v})", "orchard-system (= {v})", "lightdm", "slick-greeter",
                        "qt5-style-plugins", "gnome-system-monitor", "xfce4-screenshooter",
                        "ibus", "ibus-m17n", "im-config", "orca", "onboard", "power-profiles-daemon"],

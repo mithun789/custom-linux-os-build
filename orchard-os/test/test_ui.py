@@ -347,6 +347,7 @@ class LaunchpadBackground(unittest.TestCase):
             pix.fill(0x3080C0FF)  # a blue the blur must keep, in RGB order
             pix.savev(str(wall), "png", [], [])
             with mock.patch.object(lb, "CACHE", Path(tmp) / "cache"), \
+                    mock.patch.object(lb, "rofi_visual_is_bgr", return_value=False), \
                     mock.patch.object(lb, "wallpaper", return_value=str(wall)):
                 out = []
                 with mock.patch("builtins.print", side_effect=lambda *a, **k: out.append(a[0])):
@@ -357,9 +358,47 @@ class LaunchpadBackground(unittest.TestCase):
                 self.assertEqual((made.get_width(), made.get_height()), (320, 200))
                 r, g, b = made.get_pixels()[(100 * made.get_rowstride()) + 160 * made.get_n_channels():][:3]
                 self.assertEqual((r, g, b), (0x30, 0x80, 0xC0))
-                for i in range(lb.KEEP + 3):
-                    lb.main(["--size", f"{100 + i}x80"])
+                with mock.patch("builtins.print"):
+                    for i in range(lb.KEEP + 3):
+                        lb.main(["--size", f"{100 + i}x80"])
                 self.assertLessEqual(len(list((Path(tmp) / "cache").glob("bg-*.png"))), lb.KEEP)
+
+    def test_picture_is_swapped_for_a_bgr_visual(self):
+        try:
+            import gi
+            gi.require_version("GdkPixbuf", "2.0")
+            from gi.repository import GdkPixbuf
+        except (ImportError, ValueError):
+            self.skipTest("GdkPixbuf not installed")
+        import orchard_launchpad_bg as lb
+        with tempfile.TemporaryDirectory() as tmp:
+            wall = Path(tmp) / "wall.png"
+            pix = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 50, 30)
+            pix.fill(0x3080C0FF)
+            pix.savev(str(wall), "png", [], [])
+            dest = Path(tmp) / "out.png"
+            lb.render(str(wall), 101, 61, dest, bgr=True)
+            made = GdkPixbuf.Pixbuf.new_from_file(str(dest))
+            self.assertFalse(made.get_has_alpha())
+            px = made.get_pixels()[30 * made.get_rowstride() + 50 * 3:][:3]
+            self.assertEqual(tuple(px), (0xC0, 0x80, 0x30))
+            self.assertNotEqual(lb.cache_path(str(wall), 10, 10, bgr=True), lb.cache_path(str(wall), 10, 10))
+
+    def test_finds_the_visual_rofi_uses(self):
+        import orchard_launchpad_bg as lb
+
+        def visual(vid, depth, red):
+            return (f"  visual:\n    visual id:    {vid}\n    class:    TrueColor\n    depth:    {depth} planes\n"
+                    f"    available colormap entries:    256 per subfield\n"
+                    f"    red, green, blue masks:    {red}, 0xff00, {'0xff' if red != '0xff' else '0xff0000'}\n"
+                    f"    significant bits in color specification:    8 bits\n")
+        head = "screen #0:\n  dimensions:    1280x800 pixels\n  number of visuals:    4\n"
+        # Software OpenGL lists extra 32-bit visuals in blue-green-red order last: rofi takes the last one.
+        glx = head + visual("0x21", 24, "0xff0000") + visual("0x40", 32, "0xff0000") + visual("0x21d", 32, "0xff")
+        self.assertTrue(lb.rofi_visual_is_bgr(glx))
+        plain = head + visual("0x21", 24, "0xff0000") + visual("0x40", 32, "0xff0000")
+        self.assertFalse(lb.rofi_visual_is_bgr(plain))
+        self.assertFalse(lb.rofi_visual_is_bgr(""))
 
     def test_no_wallpaper_means_no_picture(self):
         import orchard_launchpad_bg as lb
