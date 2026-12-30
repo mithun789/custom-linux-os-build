@@ -520,6 +520,13 @@ def test_gui_install(iso, work, out):
         }
         for name, cmd in checks.items():
             record(name, vm.run(cmd, timeout=180) == 0)
+        sudo = f"echo '{GUI_PASS}' | sudo -S"
+        vm.run(f"echo ==DIAG-ACCOUNTS==; {sudo} systemctl status accounts-daemon --no-pager -l | head -40; "
+               f"{sudo} journalctl -b --no-pager -o short-monotonic -u accounts-daemon -u systemd-logind -u dbus -u lightdm | head -80; "
+               f"{sudo} journalctl -b --no-pager -o short-monotonic | grep -iE 'accounts|NAMESPACE' | head -40; "
+               "systemctl show accounts-daemon -p NRestarts -p ExecMainStatus -p Result; "
+               "ls -ld /usr/share/accountsservice/interfaces /usr/share/dbus-1/interfaces /var/log/wtmp /run/systemd/seats /var/mail /var/lib/AccountsService; "
+               "systemd-analyze critical-chain accounts-daemon.service --no-pager | head -20; echo ==DIAG-END==; true", timeout=300)
         time.sleep(20 * SLOW)
         vm.screenshot(out / "gui-installed-login.png")
     except pexpect.TIMEOUT as exc:
@@ -581,6 +588,32 @@ def test_ui_tour(iso, work, out):
         record("ui-composited", vm.run(f"{env} {composited}") == 0, "Gdk.Screen.is_composited()")
         vm.run(f"{env} xrandr -q | head -30; true")
         vm.run("pkill -f orchard-welcome; true")
+        # ---- Launchpad diagnostics (temporary branch) ----
+        vm.run(f"{env} orchard-appearance light"); time.sleep(8 * SLOW)
+        vm.screenshot(out / "diag-desktop.png")
+        argb = ("python3 -c 'import gi; gi.require_version(\"Gtk\", \"3.0\"); from gi.repository import Gtk, GLib; "
+                "w = Gtk.Window(); w.set_visual(w.get_screen().get_rgba_visual()); w.set_app_paintable(True); "
+                "w.set_decorated(False); w.set_default_size(500, 300); w.move(100, 150); "
+                "w.connect(\"draw\", lambda a, cr: (cr.set_source_rgba(0.06, 0.08, 0.11, 0.69), cr.set_operator(1), cr.paint())); "
+                "w.show_all(); GLib.timeout_add(25000, Gtk.main_quit); Gtk.main()'")
+        variants = [
+            ("diag-launchpad-real", "orchard-launchpad"),
+            ("diag-launchpad-screenshot", "orchard-launchpad -theme-str 'window { transparency: \"screenshot\"; }'"),
+            ("diag-launchpad-normalwin", "orchard-launchpad -normal-window"),
+            ("diag-gtk-argb", argb),
+        ]
+        for name, cmd in variants:
+            vm.run(f"({env} {cmd} >/tmp/{name}.log 2>&1 &)")
+            time.sleep(12 * SLOW)
+            vm.screenshot(out / f"{name}.png")
+            vm.run(f"echo =={name}==; {env} xwininfo -root -tree | grep -iE 'rofi|python|argb' | head; "
+                   f"for w in $({env} xwininfo -root -tree | grep -iE 'rofi|python3' | awk '{{print $1}}'); do {env} xwininfo -id $w | grep -E 'Depth|Visual|Map State|geometry'; done; "
+                   f"cat /tmp/{name}.log | tail -5; true")
+            vm.run(f"pkill -x rofi; pkill -f '[G]tk.main'; true")
+            time.sleep(3)
+        vm.run(f"{env} xdpyinfo | grep -iE 'Composite|RENDER|depth of root|visual id' | head; {env} xprop -root | grep -iE 'XROOTPMAP|NET_WM_CM|SUPPORTING' ; "
+               f"grep -iE 'xfwm|composit' ~/.xsession-errors | tail; glxinfo -B 2>/dev/null | head -12; "
+               f"{env} xfconf-query -c xfwm4 -lv | head -60; true")
         for size, only in UI_SIZES:
             rc = vm.run(f"{env} xrandr -s {size}")
             record(f"ui-size-{size}", rc == 0, "xrandr")
