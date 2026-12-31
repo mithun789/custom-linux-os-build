@@ -161,7 +161,7 @@ PACKAGES = {
     },
     "orchard-ai": {
         "summary": "Orchard Agent, local AI model manager, voice assistant and Find Files",
-        "depends": ["python3", "curl", "zstd", "ca-certificates"],
+        "depends": ["python3", "curl", "zstd", "ca-certificates", "bubblewrap"],
         "recommends": ["orchard-system (= {v})", "espeak-ng", "sox", "poppler-utils", "libnotify-bin",
                        "zenity"],
     },

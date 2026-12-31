@@ -21,7 +21,7 @@ jobs:
 
       - name: Install Ollama with orchard-ai setup (the same path users run)
         run: |
-          sudo apt-get install -y zstd
+          sudo apt-get install -y zstd bubblewrap
           sudo bash orchard-os/overlay/usr/bin/orchard-ai setup
           curl -fsS localhost:11434/api/version
           ls /usr/local/lib/ollama | head

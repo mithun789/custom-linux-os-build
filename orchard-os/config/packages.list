@@ -168,6 +168,7 @@ baobab
 
 # --- Software store ---
 flatpak
+bubblewrap
 gnome-software
 gnome-software-plugin-flatpak
 synaptic

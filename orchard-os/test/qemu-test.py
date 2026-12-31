@@ -386,6 +386,9 @@ def test_installed(disk, work, out):
                 f"installed-{fw}-kernel-hwe": "uname -r | grep -qE '^(7|[89])\\.'",
                 f"installed-{fw}-autopilot-timer": "systemctl is-enabled orchard-autopilot.timer",
                 f"installed-{fw}-autopilot-boot-check": "echo orchard123 | sudo -S orchard-autopilot boot-check",
+                # Orchard Agent's sandbox works for a normal user (Ubuntu limits user namespaces with AppArmor).
+                f"installed-{fw}-agent-sandbox": "python3 -c 'import sys; sys.path.insert(0, \"/usr/lib/orchard\"); "
+                                                 "import orchard_agent as a; sys.exit(0 if a.sandbox_available() else 1)'",
                 f"installed-{fw}-autopilot-plan": "orchard-autopilot plan --offline",
                 f"installed-{fw}-security-fixes": "systemctl is-enabled orchard-security-updates.timer && "
                                                   "apt-config dump | grep -q 'APT::Periodic::Unattended-Upgrade \"0\"'",

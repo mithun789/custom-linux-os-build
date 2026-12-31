@@ -84,6 +84,17 @@ ALWAYS_ASK = [
     r"\bapt(-get)?\s+(-\S+\s+)*(full-|dist-)?upgrade\b", r"\bdo-release-upgrade\b",
     r"\btimeshift\b.*--(restore|delete)", r"\borchard-autopilot\s+(apply|rollback|release-upgrade)",
     r"\borchard-update\b",
+    # Wiping a home folder, or the root with --no-preserve-root.
+    r"\brm\s+.*--no-preserve-root", r"\brm\s+(-\S+\s+)*\"?(~|\$HOME|\$\{HOME\})/?\*?\"?(\s|$)",
+    r"\brm\s+(-\S+\s+)*/home(/[^/\s]+)?/?\*?(\s|$)", r"\brm\s+(-\S+\s+)*/\*(\s|$)",
+    r"\bchmod\s+(-\S+\s+)*-R\s+\S+\s+(~|\$HOME|/home)/?(\s|$)",
+    r"\bchown\s+(-\S+\s+)*-R\s+\S+\s+(~|\$HOME|/home)/?(\s|$)",
+    # Running a script straight from the internet, in any form.
+    r"\b(ba|z|da|)sh\s+(-\S+\s+)*<\(\s*(curl|wget)\b", r"\b(source|\.)\s+<\(", r"\$\(\s*(curl|wget)\b",
+    r"`\s*(curl|wget)\b", r"(curl|wget)[^|]*\|\s*(sudo\s+)?(python3?|perl|ruby|node)\b",
+    # One-line scripts that delete files or run other programs.
+    r"\b(python3?|perl|ruby|node)\s+(-\S+\s+)*-[ce]\s+.*\b(rmtree|remove|unlink|rmdir|system|subprocess|exec|spawn|"
+    r"popen|child_process)\b",
 ]
 # Commands that only read state; 'auto' and 'plan' run them without asking. A command is read-only only
 # when its first word is here AND every option it uses is one that cannot write, delete or run anything
@@ -285,6 +296,57 @@ def secret_values():
         except OSError:
             pass
     return vals
+
+
+# ------------------------------------------------------------------ sandbox
+# Commands that run without the user's approval (read-only commands in 'auto' and 'plan', everything in
+# 'yolo') run inside bubblewrap. Read-only commands see the whole system read-only. In 'yolo' only the
+# project folder and /tmp are writable and there is no network. Key and login files are hidden.
+SANDBOX_HIDE = [".config/orchard", ".ssh", ".gnupg", ".netrc", ".git-credentials", ".aws", ".config/gh",
+                ".docker/config.json", ".local/share/keyrings", ".password-store"]
+SANDBOX_BLOCKED = re.compile(r"Read-only file system|EROFS|Could not resolve host|Temporary failure in name "
+                             r"resolution|Name or service not known|Network is unreachable|ENETUNREACH|"
+                             r"getaddrinfo|Failed to establish a new connection|nodename nor servname", re.I)
+_SANDBOX = {}
+
+
+def sandbox_available():
+    if "ok" not in _SANDBOX:
+        bw = shutil.which("bwrap")
+        ok = False
+        if bw and not os.environ.get("ORCHARD_AGENT_NO_SANDBOX"):
+            try:
+                ok = subprocess.run([bw, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net",
+                                     "true"], capture_output=True, timeout=15).returncode == 0
+            except (OSError, subprocess.TimeoutExpired):
+                ok = False
+        _SANDBOX["ok"] = ok
+    return _SANDBOX["ok"]
+
+
+def project_dir(cwd=None):
+    """The folder 'yolo' may change: the current folder, unless that is the home folder or above it."""
+    p = Path(cwd or os.getcwd()).resolve()
+    home = HOME.resolve()
+    if p == Path("/") or p == home or p in home.parents:
+        return None
+    return p
+
+
+def sandbox_argv(cmd, writable=(), network=True):
+    argv = ["bwrap", "--die-with-parent", "--new-session", "--ro-bind", "/", "/", "--dev", "/dev",
+            "--proc", "/proc"]
+    for d in writable:
+        argv += ["--bind", str(d), str(d)]
+    for rel in SANDBOX_HIDE:
+        f = HOME / rel
+        if f.is_dir():
+            argv += ["--tmpfs", str(f)]
+        elif f.exists():
+            argv += ["--ro-bind", "/dev/null", str(f)]
+    if not network:
+        argv.append("--unshare-net")
+    return argv + ["--chdir", os.getcwd(), "bash", "-lc", cmd]
 
 
 def redact(text):
@@ -643,6 +705,14 @@ def banner(client, mode, cwd):
              c("2", "  /help for help, /plan to plan before changing anything"),
              c("2", f"  cwd: {cwd}"),
              c("2", f"  model: {client.provider} · {client.model}   mode: {mode}")]
+    if mode in ("auto", "yolo"):
+        if sandbox_available():
+            pd = project_dir(cwd) if mode == "yolo" else None
+            lines.append(c("2", "  sandbox: on" + (f", changes only in {pd} and /tmp" if mode == "yolo" and pd else
+                                                   ", yolo can change only /tmp here" if mode == "yolo" else "")))
+        else:
+            lines.append(c("33", "  sandbox: off (install bubblewrap); " +
+                           ("yolo asks before changes" if mode == "yolo" else "read-only commands run unsandboxed")))
     width = max(len(plain(l)) for l in lines) + 2
     print(c("38;5;208", "╭" + "─" * width + "╮"))
     for l in lines:
@@ -972,9 +1042,17 @@ def http_get(url, timeout=30):
         return raw.decode(charset, errors="replace"), r.headers.get_content_type()
 
 
-def run_shell(cmd, timeout=120, env=None):
+def run_shell(cmd, timeout=120, env=None, sandbox=None):
+    """sandbox: None (run normally), "read" (whole system read-only) or "project" (project folder and /tmp
+    writable, no network)."""
+    argv = ["bash", "-lc", cmd]
+    if sandbox == "read":
+        argv = sandbox_argv(cmd)
+    elif sandbox == "project":
+        proj = project_dir()
+        argv = sandbox_argv(cmd, writable=[d for d in (proj, Path("/tmp"), Path("/var/tmp")) if d], network=False)
     try:
-        p = subprocess.run(["bash", "-lc", cmd], capture_output=True, text=True, timeout=timeout,
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
                            stdin=subprocess.DEVNULL, env=command_env(env))
         return {"exit_code": p.returncode, "stdout": redact(p.stdout[-12000:]), "stderr": redact(p.stderr[-4000:])}
     except subprocess.TimeoutExpired as e:
@@ -1188,6 +1266,10 @@ class Tools:
         if self.mode == "plan":
             return ("run", "") if is_read_only(cmd) else ("block", "plan mode")
         if self.mode == "yolo":
+            if re.search(r"\bsudo\b|\bpkexec\b", cmd):
+                return "ask", "it uses sudo (yolo only runs commands in the sandbox)"
+            if not is_read_only(cmd) and not sandbox_available():
+                return "ask", "the sandbox (bubblewrap) is not available, so yolo asks before changes"
             return "run", ""
         if self.mode == "auto" and is_read_only(cmd):
             return "run", ""
@@ -1249,8 +1331,25 @@ class Tools:
             elif os.environ.get("DISPLAY") and ASKPASS.exists():
                 env["SUDO_ASKPASS"] = str(ASKPASS)
                 command = re.sub(r"\bsudo\b(?!\s+-A)", "sudo -A", command)
-        log_event("run_command", command=command, approved="user" if asked else "auto")
-        res = run_shell(command, timeout=int(timeout or 120), env=env)
+        sandbox = None
+        if not asked and sandbox_available() and not any(rule_matches(command, r) for r in self.allow):
+            sandbox = "read" if is_read_only(command) else ("project" if self.mode == "yolo" else None)
+        log_event("run_command", command=command, approved="user" if asked else "auto", sandbox=sandbox)
+        res = run_shell(command, timeout=int(timeout or 120), env=env, sandbox=sandbox)
+        if sandbox and res.get("exit_code") not in (0, None) and \
+                SANDBOX_BLOCKED.search((res.get("stderr") or "") + (res.get("stdout") or "")):
+            where = project_dir() if sandbox == "project" else None
+            why = ("the sandbox stopped it: it tried to change files outside "
+                   + (f"{where} and /tmp" if where else "/tmp") + " or to use the network") if sandbox == "project" \
+                else "the sandbox stopped it: it tried to change something, so it was not read-only after all"
+            answer, feedback = self._ask("Run command outside the sandbox", command, why, None)
+            if answer == "no":
+                log_event("denied", tool="run_command", command=command, why="outside sandbox")
+                res["note"] = "The sandbox blocked this and the user did not allow running it outside. " + \
+                    (f"They said: {feedback}" if feedback else "Do not retry it unchanged.")
+                return res
+            log_event("run_command", command=command, approved="user", sandbox=None)
+            res = run_shell(command, timeout=int(timeout or 120), env=env)
         log_event("result", tool="run_command", command=command[:300], exit_code=res.get("exit_code"))
         self.last_failed = res.get("exit_code") != 0
         if not self.last_failed and not is_read_only(command):
@@ -1276,9 +1375,17 @@ class Tools:
     def _approve_write(self, title, path, preview):
         if self.mode == "plan":
             return "block", None
-        if self.mode == "yolo" or self.allow_edits:
+        why = ""
+        if self.mode == "yolo":
+            proj = project_dir()
+            target = Path(path).expanduser().resolve()
+            inside = [d for d in (proj, Path("/tmp").resolve(), Path("/var/tmp").resolve()) if d]
+            if any(target == d or d in target.parents for d in inside):
+                return "yes", None
+            why = "outside the project folder" + (f" {proj}" if proj else " (yolo started in the home folder)")
+        elif self.allow_edits:
             return "yes", None
-        answer, feedback = self._ask(title, f"{path}\n{preview}", "", "edits")
+        answer, feedback = self._ask(title, f"{path}\n{preview}", why, None if why else "edits")
         if answer == "always":
             self.allow_edits = True
         return answer, feedback
