@@ -256,19 +256,38 @@ def check_ai(r):
         r.add("Local AI", WARN, "Ollama is running but no model is downloaded", fix="orchard-ai recommend")
 
 
+def snapshot_times(snap_dir=Path("/timeshift/snapshots"), ledger=None):
+    """When each restore point was made, oldest first. rsync points are folders in /timeshift/snapshots;
+    btrfs points live inside the btrfs volume, so orchard-restore keeps a list of them."""
+    ledger = ledger or Path(os.environ.get("ORCHARD_RESTORE_STATE", "/var/lib/orchard")) / "restore-points"
+    names = []
+    try:
+        if snap_dir.is_dir():
+            names = [p.name for p in snap_dir.iterdir()]
+        if not names and ledger.is_file():
+            names = [line.split("\t")[0] for line in ledger.read_text().splitlines() if line.strip()]
+    except OSError:
+        return []
+    times = []
+    for n in names:
+        try:
+            times.append(time.mktime(time.strptime(n, "%Y-%m-%d_%H-%M-%S")))
+        except ValueError:
+            continue
+    return sorted(times)
+
+
 def check_snapshots(r):
     if not have("timeshift"):
         return
-    p = Path("/timeshift/snapshots")
-    if p.is_dir():
-        snaps = sorted(p.iterdir())
-        if snaps:
-            age = (time.time() - snaps[-1].stat().st_mtime) / 86400
-            if age > 30:
-                r.add("Restore points", WARN, f"Newest restore point is {age:.0f} days old", fix="orchard-restore create")
-            else:
-                r.add("Restore points", OK, f"{len(snaps)} restore point(s), newest {age:.0f} day(s) old")
-            return
+    times = snapshot_times()
+    if times:
+        age = (time.time() - times[-1]) / 86400
+        if age > 30:
+            r.add("Restore points", WARN, f"Newest restore point is {age:.0f} days old", fix="orchard-restore create")
+        else:
+            r.add("Restore points", OK, f"{len(times)} restore point(s), newest {age:.0f} day(s) old")
+        return
     r.add("Restore points", INFO, "No restore point yet (one is made before the next software change)",
           fix="orchard-restore create")
 

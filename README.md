@@ -31,7 +31,7 @@ Screenshots come from the automated QEMU test run.
 
 **AI (local first, cloud optional)**
 - **Orchard Agent 2.0** (`orchard-agent`, `Super+C`): an AI agent in the terminal that works like Claude Code. Answers stream in as they are written, each step shows as `⏺ Bash(...)` / `⏺ Update(file)` with a coloured diff, and a todo list tracks bigger jobs. It plans, runs commands, reads and edits files, writes and tests code, searches and reads the web, and checks the system's health (`os_health`) and pending updates (`os_updates`)
-- Approval modes: `ask` (default, every change needs your OK), `auto` (read-only commands run on their own), `plan` (`/plan` or `--plan`: it only looks around, then shows a plan for you to approve before it changes anything), `yolo` (all automatic, except the always-ask list such as `rm -rf /`, `dd` to disks, `curl | sh` and every system update). Each prompt offers *Yes*, *Yes and don't ask again for this command* or *No, and tell Orchard what to do instead*. `/undo` puts back the files the last turn changed. Sessions are saved (`-c` continues the last one, `/resume` picks one), `ORCHARD.md` files hold notes it always reads (`#note` adds one, `/init` writes one for a project), and `/compact` summarises a long chat. Small models (about 2B and under) get a shorter prompt and only the core tools, so they stay quick on a laptop CPU (`orchard-agent config small true|false` overrides it). Every prompt, tool call and decision is logged to `~/.local/share/orchard/agent/agent.log`
+- Approval modes: `ask` (default, every change needs your OK), `auto` (read-only commands run on their own), `plan` (`/plan` or `--plan`: it only looks around, then shows a plan for you to approve before it changes anything), `yolo` (all automatic, except the always-ask list such as `rm -rf /` or `~`, `dd` to disks, `curl | sh` or `bash <(curl …)`, `sudo` and every system update). Commands that run without asking run in a bubblewrap sandbox: read-only commands see the whole system read-only, and in `yolo` only the project folder and `/tmp` can change and there is no network; if a command needs more, Orchard asks before running it outside the sandbox. API keys, `~/.ssh` and other login files are hidden from those commands, and key values are blanked out of anything sent to the model. Each prompt offers *Yes*, *Yes and don't ask again for this command* or *No, and tell Orchard what to do instead*. `/undo` puts back the files the last turn changed. Sessions are saved (`-c` continues the last one, `/resume` picks one), `ORCHARD.md` files hold notes it always reads (`#note` adds one, `/init` writes one for a project), and `/compact` summarises a long chat. Small models (about 2B and under) get a shorter prompt and only the core tools, so they stay quick on a laptop CPU (`orchard-agent config small true|false` overrides it). Every prompt, tool call and decision is logged to `~/.local/share/orchard/agent/agent.log`
 - **Learns from experience**: after a job works it keeps a short lesson (what the problem was and what fixed it) and brings it up the next time a similar problem appears. `orchard-agent improve` (or `/improve`) looks at past sessions and suggests better settings, such as allowing a command you always approve or a smaller model after timeouts; nothing changes until you say yes
 - **Orchard Autopilot** (`orchard-autopilot`, Software updates in the Welcome app): self-updating with you in charge. A daily timer checks apt (including Orchard's own packages), Flatpak, new Ubuntu releases and new Orchard releases, and builds a plan with a risk rating (kernel, graphics drivers, removed core packages). **Security fixes install by themselves once a day**, with a restore point first and a health check after (switch it off in Control Centre or with `sudo orchard-autopilot security-auto off`). Everything else waits until you press *Update now* or run `sudo orchard-autopilot apply`. It checks disk space, battery and package health first, makes a Timeshift restore point, installs, compares the system's health before and after, and checks again after the next restart. If something broke it tells you and `sudo orchard-autopilot rollback` goes back. High-risk plans stop for review. Ask Orchard Agent "update my system" and it reads the plan, explains it and asks before running it
 - Providers: **Ollama** on your PC (default, private), **Hugging Face**, **Groq**, **OpenRouter** (free models), **Google Gemini**, **Mistral**, or any OpenAI-compatible server (LM Studio, vLLM, llama.cpp). `orchard-agent key groq` stores a key, `orchard-agent use groq` switches
@@ -48,7 +48,7 @@ Screenshots come from the automated QEMU test run.
 - ClamAV antivirus with daily scans of Downloads and temp folders (`orchard-guard scan` for on-demand scans, ClamTk for a GUI)
 - Firewall (ufw) on by default: incoming blocked, outgoing allowed
 - auditd records changes to accounts, sudo rules, SSH and services. The journal is kept on disk
-- **Restore points**: Timeshift snapshots, made automatically before package changes (once a day at most) and on demand (`orchard-restore create`)
+- **Restore points**: Timeshift snapshots, made automatically before package changes (once a day at most) and on demand (`orchard-restore create`). Orchard keeps its newest 5 and removes older ones by itself (change it with `KEEP=` in `/etc/orchard/restore.conf`); restore points you make yourself in Timeshift are never removed. On a btrfs install they are instant btrfs snapshots. If the disk is too full for security fixes, Autopilot clears old restore points first and shows a desktop notice when that isn't enough
 - Memory management: zram compressed swap, earlyoom (stops the biggest memory hog before the desktop freezes), tuned swappiness
 
 **Hardware**
@@ -78,6 +78,12 @@ Screenshots come from the automated QEMU test run.
 ## Install
 
 1. Download the newest `orchard-os-<version>-amd64.iso` from [Releases](https://github.com/mithun789/custom-linux-os-build/releases), or build it (below).
+   The ISO is bigger than GitHub's 2 GiB file limit, so a release has it in parts (`.iso.part00`, `.iso.part01`). Download all the parts and the `.sha256` file into one folder and join them into the ISO's own name, then check it:
+   ```bash
+   cat orchard-os-<version>-amd64.iso.part* > orchard-os-<version>-amd64.iso    # Linux and macOS
+   sha256sum -c orchard-os-<version>-amd64.iso.sha256                            # macOS: shasum -a 256 -c
+   ```
+   On Windows, in Command Prompt: `copy /b orchard-os-<version>-amd64.iso.part00 + orchard-os-<version>-amd64.iso.part01 orchard-os-<version>-amd64.iso`, then `certutil -hashfile orchard-os-<version>-amd64.iso SHA256` and compare the number with the `.sha256` file. Each release's notes show the exact commands.
 2. Write it to a USB stick (4 GB or larger) with balenaEtcher, Rufus (DD mode), or:
    ```bash
    sudo dd if=orchard-os-<version>-amd64.iso of=/dev/sdX bs=4M status=progress conv=fsync
@@ -95,6 +101,8 @@ Screenshots come from the automated QEMU test run.
 Secure Boot can stay on. In the firmware's boot menu the installed system is listed as "ubuntu", because Ubuntu's signed GRUB looks for its files in that folder (Linux Mint does the same); the boot menu itself says Orchard OS. If you install the NVIDIA driver with Secure Boot on and a blue "Perform MOK management" screen appears at the next restart, choose *Enroll MOK* and type the password you set.
 
 Passwords need at least 8 characters.
+
+**Dual boot.** Next to Windows, nothing special is needed: the boot menu lists both. Next to another Ubuntu-based system (Ubuntu, Linux Mint, Zorin, Pop!_OS), both systems use the same `EFI/ubuntu` boot folder, so whichever one was installed or updated last owns the boot menu. Its menu usually still lists the other system (os-prober); if one goes missing, run `sudo update-grub` in the system whose menu you see. To keep them fully apart, put each on its own disk.
 
 Already on Orchard OS 1.2? Switch its tools to the Orchard packages once, so they get updates:
 
@@ -123,6 +131,12 @@ Scripted install (erases the whole disk):
 ```bash
 sudo orchard-install --disk /dev/sda --user alice --password 'secret-pass' --hostname my-pc --timezone Europe/Berlin --yes
 ```
+
+## Help and docs
+
+- [User guide](docs/user-guide.md): install, updates, restore points, local AI, Orchard Agent's modes
+- [FAQ](docs/faq.md)
+- [Contributing](CONTRIBUTING.md) and [security reports](SECURITY.md)
 
 ## Build the ISO
 

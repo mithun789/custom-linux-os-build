@@ -388,11 +388,20 @@ def preflight(plan):
 
 # -------------------------------------------------------------- snapshot
 def root_device():
-    return sh("findmnt -no SOURCE /", timeout=10)[1].strip()
+    # A btrfs root shows as /dev/sda2[/@]; Timeshift wants the device alone.
+    return re.sub(r"\[.*\]$", "", sh("findmnt -no SOURCE /", timeout=10)[1].strip())
+
+
+def snapshot_mode():
+    """--btrfs on the installer's btrfs layout (@ and @home), so restore points are instant; else --rsync."""
+    fstype = sh("findmnt -no FSTYPE /", timeout=10)[1].strip()
+    opts = sh("findmnt -no OPTIONS /", timeout=10)[1].strip()
+    return "--btrfs" if fstype == "btrfs" and re.search(r"(^|,)subvol=/?@(,|$)", opts) else "--rsync"
 
 
 def list_snapshots():
-    _, out, _ = sh(f"timeshift --list --snapshot-device {root_device()} 2>/dev/null", timeout=120)
+    _, out, _ = sh(f"timeshift --list {snapshot_mode()} --snapshot-device {root_device()} 2>/dev/null",
+                   timeout=120)
     snaps = []
     for line in out.splitlines():
         m = re.match(r"\s*\d+\s+>?\s*(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})\s+(\S*)\s*(.*)", line)
@@ -575,7 +584,7 @@ def rollback(name, assume_yes=False):
         return 1
     log("rollback", snapshot=name)
     PENDING_FILE.unlink(missing_ok=True)
-    return subprocess.call(["timeshift", "--restore", "--snapshot", name, "--snapshot-device",
+    return subprocess.call(["timeshift", "--restore", "--snapshot", name, snapshot_mode(), "--snapshot-device",
                             root_device(), "--yes"])
 
 
@@ -732,10 +741,21 @@ def cmd_security(args):
     names = [p["name"] for p in sec]
     print(f"{len(sec)} security fixes: {', '.join(names[:12])}" + (" ..." if len(names) > 12 else ""))
     problems = preflight(plan)
+    if any("free on the system disk" in p for p in problems) and shutil.which("orchard-restore"):
+        # Old restore points are the usual reason the disk fills up: drop the extra ones and look again.
+        sh("orchard-restore prune", timeout=1800)
+        problems = preflight(plan)
     if problems:
         # Try again at the next run (battery, disk space, another install running).
         print("Not now:\n  - " + "\n  - ".join(problems))
         log("security", result="postponed", problems=problems, count=len(sec))
+        disk = [p for p in problems if "free on the system disk" in p]
+        if disk:
+            # Nobody may look at the log, and this does not fix itself, so tell the user.
+            notify_users("Security fixes are waiting for disk space",
+                         f"{len(sec)} security fixes could not be installed: {disk[0]}. Free some space "
+                         "(Orchard Clean can help), and Autopilot will install them at its next run.",
+                         urgent=True)
         return 5
     before = health_snapshot()
     snapshot, why = make_snapshot(f"Before security fixes {dt.date.today()}")

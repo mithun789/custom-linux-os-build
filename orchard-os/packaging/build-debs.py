@@ -32,7 +32,6 @@ Packages:
 """
 import argparse
 import fnmatch
-import gzip
 import hashlib
 import os
 import re
@@ -78,6 +77,7 @@ RULES = [
     ("orchard-ai", "usr/lib/orchard/orchard_find.py", None),
     ("orchard-ai", "usr/lib/orchard/orchard_voice.py", None),
     ("orchard-ai", "usr/lib/orchard/orchard-askpass", None),
+    ("orchard-ai", "etc/apparmor.d/orchard-bwrap", None),
     ("orchard-ai", "usr/share/applications/orchard-agent.desktop", None),
     ("orchard-ai", "usr/share/applications/orchard-ai.desktop", None),
     ("orchard-ai", "usr/share/applications/orchard-ask-ai.desktop", None),
@@ -162,7 +162,7 @@ PACKAGES = {
     },
     "orchard-ai": {
         "summary": "Orchard Agent, local AI model manager, voice assistant and Find Files",
-        "depends": ["python3", "curl", "zstd", "ca-certificates"],
+        "depends": ["python3", "curl", "zstd", "ca-certificates", "bubblewrap"],
         "recommends": ["orchard-system (= {v})", "espeak-ng", "sox", "poppler-utils", "libnotify-bin",
                        "zenity"],
     },

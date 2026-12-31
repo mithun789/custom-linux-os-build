@@ -1,0 +1,38 @@
+name: Lint
+
+# shellcheck for Orchard's shell tools and ruff for its Python, on every pull request and push to main.
+on:
+  push:
+    branches: [main]
+    paths: ["orchard-os/**", ".github/workflows/lint.yml"]
+  pull_request:
+    paths: ["orchard-os/**", ".github/workflows/lint.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: shellcheck
+        run: |
+          sudo apt-get install -y -q shellcheck
+          files=()
+          for f in orchard-os/overlay/usr/bin/* orchard-os/overlay/usr/lib/orchard/setup/* \
+                   orchard-os/overlay/usr/lib/orchard/boot/* orchard-os/overlay/usr/lib/orchard/jetson/* \
+                   orchard-os/overlay/usr/lib/orchard/orchard-askpass orchard-os/build-iso.sh orchard-os/hooks/*.sh \
+                   orchard-os/packaging/*.sh orchard-os/packaging/scripts/*/*; do
+            [ -f "$f" ] && head -1 "$f" | grep -qE '^#!.*(bash|/sh)' && files+=("$f")
+          done
+          echo "${#files[@]} shell scripts"
+          # SC2046 (unquoted command substitution) is used on purpose to split package lists;
+          # SC1090 (source of a non-constant file) for /etc/os-release style files.
+          shellcheck -S warning -e SC2046,SC1090 "${files[@]}"
+
+      - name: ruff
+        run: |
+          pipx run ruff==0.16.9 check --select E9,F63,F7,F82,F401,F841 --output-format github orchard-os
