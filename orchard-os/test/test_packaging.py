@@ -122,6 +122,17 @@ class Build(unittest.TestCase):
         self.assertTrue(agent.startswith("-rwxr-xr-x"), agent)
         self.assertIn("root/root", agent)
 
+    def test_agent_sandbox_profile(self):
+        self.assertIn("/etc/apparmor.d/orchard-bwrap", contents(self.debs["orchard-ai"]))
+        self.assertIn("bubblewrap", field(self.debs["orchard-ai"], "Depends"))
+        with tempfile.TemporaryDirectory() as t:
+            subprocess.run(["dpkg-deb", "-e", str(self.debs["orchard-ai"]), t], check=True)
+            self.assertIn("apparmor_parser -r", Path(t, "postinst").read_text())
+            self.assertIn("apparmor_parser -R", Path(t, "prerm").read_text())
+        prof = (ROOT / "overlay/etc/apparmor.d/orchard-bwrap").read_text()
+        self.assertIn("profile orchard-bwrap /usr/bin/bwrap", prof)
+        self.assertIn("userns,", prof)
+
     def test_conffiles_and_diversions(self):
         with tempfile.TemporaryDirectory() as t:
             subprocess.run(["dpkg-deb", "-e", str(self.debs["orchard-system"]), t], check=True)
