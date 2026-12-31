@@ -149,7 +149,7 @@ jobs:
           name: orchard-debs
           path: debs
       - id: pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b  # v5
       - name: Make the signed apt repository
         env:
           KEY: ${{ secrets.ORCHARD_APT_SIGNING_KEY }}
@@ -185,9 +185,7 @@ jobs:
           cp orchard-os/overlay/usr/bin/orchard-jetson-setup site/apt/orchard-jetson-setup 2>/dev/null || true
           python3 orchard-os/packaging/make-site-index.py site "${{ needs.build.outputs.version }}" "$fpr"
           find site -type f | sort
-      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b  # v5
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa  # v3
-      - uses: actions/upload-pages-artifact@v3
         with:
           path: site
       - id: deploy
