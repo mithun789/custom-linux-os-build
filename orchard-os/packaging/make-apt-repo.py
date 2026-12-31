@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make the Orchard OS apt repository from a folder of .deb files.
 
-Usage: make-apt-repo.py DEBDIR OUTDIR [--sign KEYID] [--suite noble]
+Usage: make-apt-repo.py DEBDIR OUTDIR [--sign KEYID] [--suite noble] [--keep 3]
 
 Writes the standard layout that apt reads:
   OUTDIR/pool/main/<package>_<version>_<arch>.deb
@@ -9,11 +9,16 @@ Writes the standard layout that apt reads:
   OUTDIR/dists/<suite>/Release, InRelease and Release.gpg (when --sign is given)
   OUTDIR/orchard-archive-keyring.gpg and .asc (the public key, when --sign is given)
 
-Packages built for "all" are listed for every architecture. Only the newest
-version of each package is kept.
+Packages built for "all" are listed for every architecture. The newest --keep
+versions of each package are listed (default 3), so an installed system can go
+back to an earlier one with: sudo apt install PACKAGE=VERSION
+
+Run it once per suite with the same OUTDIR: the suites share one pool, and each
+suite's index lists only the packages from its own DEBDIR.
 """
 import argparse
 import datetime as dt
+import functools
 import gzip
 import hashlib
 import shutil
@@ -58,23 +63,34 @@ def main(argv=None):
     ap.add_argument("outdir")
     ap.add_argument("--sign", help="GnuPG key id to sign the repository with")
     ap.add_argument("--suite", default="noble")
+    ap.add_argument("--keep", type=int, default=3, help="how many versions of each package to list")
     args = ap.parse_args(argv)
 
     out = Path(args.outdir)
     pool = out / "pool" / COMPONENT
     pool.mkdir(parents=True, exist_ok=True)
 
-    best = {}
+    found = {}
     for deb in sorted(Path(args.debdir).glob("*.deb")):
         fields, order = control(deb)
         key = (fields["Package"], fields["Architecture"])
-        if key not in best or newer(fields["Version"], best[key][0]["Version"]):
-            best[key] = (fields, order, deb)
-    if not best:
+        versions = found.setdefault(key, {})
+        versions.setdefault(fields["Version"], (fields, order, deb))   # the same version twice is one
+    if not found:
         sys.exit("no .deb files found")
 
+    def by_version(a, b):
+        return 0 if a == b else (1 if newer(a, b) else -1)
+
+    keep = max(1, args.keep)
+    chosen = []
+    for key, versions in sorted(found.items()):
+        for v in sorted(versions, key=functools.cmp_to_key(by_version), reverse=True)[:keep]:
+            chosen.append((key, versions[v]))
+    best = {key for key, _ in chosen}
+
     entries = []
-    for (name, arch), (fields, order, deb) in sorted(best.items()):
+    for (name, arch), (fields, order, deb) in chosen:
         dest = pool / f"{name}_{fields['Version']}_{arch}.deb"
         if dest.resolve() != deb.resolve():
             shutil.copyfile(deb, dest)
@@ -120,8 +136,8 @@ def main(argv=None):
                         args.sign], check=True)
         subprocess.run(["gpg", "--batch", "--yes", "--armor", "--export", "-o",
                         str(out / "orchard-archive-keyring.asc"), args.sign], check=True)
-    count = len(best)
-    print(f"apt repository with {count} packages in {out} ({'signed' if args.sign else 'NOT signed'})")
+    print(f"apt suite {args.suite}: {len(best)} packages, {len(chosen)} versions in {out} "
+          f"({'signed' if args.sign else 'NOT signed'})")
     return 0
 
 

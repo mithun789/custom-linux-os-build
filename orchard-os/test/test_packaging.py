@@ -231,6 +231,118 @@ class Translations(unittest.TestCase):
             self.assertIn('gettext.translation("orchard"', text)
         self.assertIn('_("Welcome to Orchard OS")', welcome)
         self.assertIn('N_("Dark mode")', control)
+class AptChannels(unittest.TestCase):
+    """Stable and testing suites, old versions kept, and the publish job's download of the live repo."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        base = Path(cls.tmp.name)
+        cls.v = {}
+        for ver in ("1.3.100", "1.3.101", "1.3.102", "1.3.103"):
+            d = base / ver
+            bd.main(["--out", str(d), "--no-artwork", "--version", ver])
+            cls.v[ver] = d
+        cls.gnupg = base / "gnupg"
+        cls.gnupg.mkdir(mode=0o700)
+        cls.env = {**__import__("os").environ, "GNUPGHOME": str(cls.gnupg)}
+        subprocess.run(["gpg", "--batch", "--passphrase", "", "--quick-gen-key", "Orchard Test <t@example.com>",
+                        "ed25519", "sign", "1d"], env=cls.env, check=True, capture_output=True)
+        cls.fpr = subprocess.run(["gpg", "--list-secret-keys", "--with-colons"], env=cls.env, capture_output=True,
+                                 text=True, check=True).stdout.split("fpr:::::::::")[1].split(":")[0]
+        cls.keyring = base / "keyring.gpg"
+        subprocess.run(["gpg", "--export", "-o", str(cls.keyring), cls.fpr], env=cls.env, check=True)
+        cls.base = base
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def make(self, suite, debdirs, out, keep=3):
+        src = Path(tempfile.mkdtemp(dir=self.base))
+        for d in debdirs:
+            for deb in Path(d).glob("*.deb"):
+                (src / deb.name).write_bytes(deb.read_bytes())
+        subprocess.run([sys.executable, str(PKG / "make-apt-repo.py"), str(src), str(out), "--suite", suite,
+                        "--keep", str(keep), "--sign", self.fpr], env=self.env, check=True, capture_output=True)
+
+    @staticmethod
+    def versions(repo, suite, pkg="orchard-system"):
+        text = (Path(repo) / f"dists/{suite}/main/binary-amd64/Packages").read_text()
+        return re.findall(rf"^Package: {pkg}\n(?:.*\n)*?Version: (\S+)", text, re.M)
+
+    def test_keeps_newest_three_and_suites_share_a_pool(self):
+        repo = self.base / "repo1"
+        self.make("noble", [self.v["1.3.100"]], repo)
+        self.make("noble-testing", list(self.v.values()), repo)
+        self.assertEqual(self.versions(repo, "noble"), ["1.3.100"])
+        self.assertEqual(sorted(self.versions(repo, "noble-testing")), ["1.3.101", "1.3.102", "1.3.103"])
+        for suite in ("noble", "noble-testing"):
+            text = (repo / f"dists/{suite}/main/binary-amd64/Packages").read_text()
+            for f in re.findall(r"^Filename: (\S+)", text, re.M):
+                self.assertTrue((repo / f).exists(), f)
+            subprocess.run(["gpgv", "--keyring", str(self.keyring), str(repo / f"dists/{suite}/Release.gpg"),
+                            str(repo / f"dists/{suite}/Release")], check=True, capture_output=True)
+
+    def serve(self, root):
+        import functools
+        import threading
+        from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+        class Quiet(SimpleHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(root)))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        return f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def fetch(self, url, suite, dest, *extra):
+        return subprocess.run([sys.executable, str(PKG / "fetch-apt-repo.py"), url, suite, str(dest),
+                               "--keyring", str(self.keyring), *extra], capture_output=True, text=True)
+
+    def test_publish_round_trip_keeps_stable(self):
+        # What is live: stable has 1.3.100, testing does not exist yet.
+        live = self.base / "live"
+        self.make("noble", [self.v["1.3.100"]], live)
+        url = self.serve(live)
+        got = self.base / "got"
+        self.assertEqual(self.fetch(url, "noble", got / "noble").returncode, 0)
+        r = self.fetch(url, "noble-testing", got / "testing", "--allow-missing")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(list((got / "testing").glob("*.deb")), [])
+        self.assertNotEqual(self.fetch(url, "noble-testing", got / "t2").returncode, 0)   # stable may not vanish
+        # The next publish: a merge adds 1.3.101 to testing only.
+        site = self.base / "site"
+        self.make("noble", [got / "noble"], site)
+        self.make("noble-testing", [got / "testing", self.v["1.3.101"]], site)
+        self.assertEqual(self.versions(site, "noble"), ["1.3.100"])
+        self.assertEqual(self.versions(site, "noble-testing"), ["1.3.101"])
+
+    def test_tampered_download_is_refused(self):
+        live = self.base / "live2"
+        self.make("noble", [self.v["1.3.100"]], live)
+        url = self.serve(live)
+        deb = next((live / "pool/main").glob("orchard-system_*.deb"))
+        deb.write_bytes(deb.read_bytes() + b"x")
+        r = self.fetch(url, "noble", self.base / "bad")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("does not match", r.stderr)
+        (live / "dists/noble/Release").write_text((live / "dists/noble/Release").read_text() + "X: 1\n")
+        r = self.fetch(url, "noble", self.base / "bad2")
+        self.assertIn("signature is not good", r.stderr)
+
+    def test_orchard_repo_channel(self):
+        script = (ROOT / "overlay/usr/bin/orchard-repo").read_text()
+        self.assertIn('suites_for() { [[ $1 == testing ]] && echo "noble noble-testing" || echo "noble"; }', script)
+        src = self.base / "orchard.sources"
+        src.write_text("Types: deb\nURIs: https://mirror.example/apt\nSuites: noble\nComponents: main\n")
+        fn = script[script.index("current_channel() {"):script.index("status() {")]
+        sh = f'SOURCES={src}\n{fn}\nsed -i -E "s/^Suites:.*/Suites: $(suites_for testing)/" "$SOURCES"; current_channel'
+        out = subprocess.run(["bash", "-c", sh], capture_output=True, text=True).stdout.strip()
+        self.assertEqual(out, "testing")
+        self.assertIn("URIs: https://mirror.example/apt", src.read_text())
+        self.assertIn("Suites: noble noble-testing", src.read_text())
 class ReleaseSteps(unittest.TestCase):
     """Runs the release job's split and notes steps on a small fake ISO and follows the notes."""
 
