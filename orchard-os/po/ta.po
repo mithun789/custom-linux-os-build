@@ -1,0 +1,540 @@
+# Tamil translation of Orchard OS.
+# DRAFT: every entry is marked fuzzy until a Tamil speaker has checked it.
+# Remove "#, fuzzy" from an entry once it reads right; only those are used.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Orchard OS\n"
+"Report-Msgid-Bugs-To: https://github.com/mithun789/custom-linux-os-build/issues\n"
+"Language: ta\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: overlay/usr/bin/orchard-welcome:65
+#, fuzzy
+msgid "Spotlight: open apps, files and settings by typing"
+msgstr "Spotlight: தட்டச்சு செய்து பயன்பாடுகள், கோப்புகள், அமைப்புகளைத் திறக்கவும்"
+
+#: overlay/usr/bin/orchard-welcome:66
+#, fuzzy
+msgid "Launchpad: all your apps in a grid"
+msgstr "Launchpad: உங்கள் எல்லா பயன்பாடுகளும் ஒரே கட்டத்தில்"
+
+#: overlay/usr/bin/orchard-welcome:67
+#, fuzzy
+msgid "Control Centre: Wi-Fi, dark mode, do not disturb, sound"
+msgstr "Control Centre: Wi-Fi, இருண்ட பயன்முறை, தொந்தரவு செய்யாதே, ஒலி"
+
+#: overlay/usr/bin/orchard-welcome:68
+#, fuzzy
+msgid "Snap a window to half the screen"
+msgstr "சாளரத்தைத் திரையின் பாதியில் பொருத்தவும்"
+
+#: overlay/usr/bin/orchard-welcome:69
+#, fuzzy
+msgid "Orchard Agent: ask it to fix or set up anything"
+msgstr "Orchard Agent: எதையும் சரிசெய்ய அல்லது அமைக்கக் கேளுங்கள்"
+
+#: overlay/usr/bin/orchard-welcome:70
+#, fuzzy
+msgid "Every other shortcut, on one sheet"
+msgstr "மற்ற எல்லா குறுக்குவழிகளும் ஒரே தாளில்"
+
+#: overlay/usr/bin/orchard-welcome:106 overlay/usr/bin/orchard-welcome:236
+#, fuzzy
+msgid "Welcome to Orchard OS"
+msgstr "Orchard OS-க்கு வரவேற்கிறோம்"
+
+#: overlay/usr/bin/orchard-welcome:127
+#, fuzzy
+msgid "Back"
+msgstr "பின்செல்"
+
+#: overlay/usr/bin/orchard-welcome:130 overlay/usr/bin/orchard-welcome:167
+#, fuzzy
+msgid "Next"
+msgstr "அடுத்து"
+
+#: overlay/usr/bin/orchard-welcome:167
+#, fuzzy
+msgid "Done"
+msgstr "முடிந்தது"
+
+#: overlay/usr/bin/orchard-welcome:167 overlay/usr/bin/orchard-welcome:253
+#, fuzzy
+msgid "Get started"
+msgstr "தொடங்குங்கள்"
+
+#: overlay/usr/bin/orchard-welcome:239
+#, fuzzy
+msgid "A calm, fast desktop on Ubuntu 24.04 LTS. This short tour sets up how it looks and shows you around. Every step can be skipped."
+msgstr "Ubuntu 24.04 LTS-இல் அமைதியான, வேகமான டெஸ்க்டாப். இந்தச் சிறு சுற்றுப்பயணம் அதன் தோற்றத்தை அமைத்து உங்களுக்குச் சுற்றிக் காட்டும். எந்தப் படியையும் தவிர்க்கலாம்."
+
+#: overlay/usr/bin/orchard-welcome:246
+#, fuzzy
+msgid "Install Orchard OS"
+msgstr "Orchard OS-ஐ நிறுவவும்"
+
+#: overlay/usr/bin/orchard-welcome:251
+#, fuzzy
+msgid "Try it first"
+msgstr "முதலில் முயன்று பாருங்கள்"
+
+#: overlay/usr/bin/orchard-welcome:262
+#, fuzzy
+msgid "Make it yours"
+msgstr "உங்களுக்கேற்றதாக்குங்கள்"
+
+#: overlay/usr/bin/orchard-welcome:262
+#, fuzzy
+msgid "Pick a look. You can switch any time in Control Centre (Super+S)."
+msgstr "ஒரு தோற்றத்தைத் தேர்ந்தெடுக்கவும். Control Centre-இல் (Super+S) எப்போது வேண்டுமானாலும் மாற்றலாம்."
+
+#: overlay/usr/bin/orchard-welcome:266
+#, fuzzy
+msgid "Dark"
+msgstr "இருண்ட"
+
+#: overlay/usr/bin/orchard-welcome:266
+#, fuzzy
+msgid "Light"
+msgstr "ஒளிர்வான"
+
+#: overlay/usr/bin/orchard-welcome:279
+#, fuzzy
+msgid "{} appearance"
+msgstr "{} தோற்றம்"
+
+#: overlay/usr/bin/orchard-welcome:286
+#: overlay/usr/lib/orchard/orchard_control.py:288
+#, fuzzy
+msgid "Larger text"
+msgstr "பெரிய எழுத்து"
+
+#: overlay/usr/bin/orchard-welcome:286
+#, fuzzy
+msgid "Makes text and controls easier to read."
+msgstr "எழுத்துகளையும் கட்டுப்பாடுகளையும் படிக்க எளிதாக்கும்."
+
+#: overlay/usr/bin/orchard-welcome:287
+#: overlay/usr/lib/orchard/orchard_control.py:286
+#, fuzzy
+msgid "Night light"
+msgstr "இரவு ஒளி"
+
+#: overlay/usr/bin/orchard-welcome:287
+#, fuzzy
+msgid "Warmer colours that are easier on the eyes at night."
+msgstr "இரவில் கண்களுக்கு இதமான வெதுவெதுப்பான நிறங்கள்."
+
+#: overlay/usr/bin/orchard-welcome:288
+#: overlay/usr/lib/orchard/orchard_control.py:287
+#, fuzzy
+msgid "Reduce transparency"
+msgstr "ஒளிபுகுதன்மையைக் குறைக்கவும்"
+
+#: overlay/usr/bin/orchard-welcome:288
+#, fuzzy
+msgid "Solid menu bar, dock and windows."
+msgstr "திடமான மெனு பட்டி, டாக் மற்றும் சாளரங்கள்."
+
+#: overlay/usr/bin/orchard-welcome:305
+#, fuzzy
+msgid "Six keys worth knowing"
+msgstr "தெரிந்துகொள்ள வேண்டிய ஆறு விசைகள்"
+
+#: overlay/usr/bin/orchard-welcome:305
+#, fuzzy
+msgid "Super is the key with the Windows or Command logo."
+msgstr "Super என்பது Windows அல்லது Command சின்னம் உள்ள விசை."
+
+#: overlay/usr/bin/orchard-welcome:314
+#, fuzzy
+msgid "See all shortcuts"
+msgstr "எல்லா குறுக்குவழிகளையும் பார்க்கவும்"
+
+#: overlay/usr/bin/orchard-welcome:320
+#, fuzzy
+msgid "Safe and up to date"
+msgstr "பாதுகாப்பாகவும் புதுப்பித்த நிலையிலும்"
+
+#: overlay/usr/bin/orchard-welcome:321
+#, fuzzy
+msgid "Orchard checks for updates for you and asks before it installs anything."
+msgstr "Orchard உங்களுக்காகப் புதுப்பிப்புகளைச் சரிபார்த்து, எதையும் நிறுவும் முன் கேட்கும்."
+
+#: overlay/usr/bin/orchard-welcome:323 overlay/usr/bin/orchard-welcome:362
+#, fuzzy
+msgid "Software updates"
+msgstr "மென்பொருள் புதுப்பிப்புகள்"
+
+#: overlay/usr/bin/orchard-welcome:324
+#, fuzzy
+msgid "Check now"
+msgstr "இப்போது சரிபார்க்கவும்"
+
+#: overlay/usr/bin/orchard-welcome:324
+#, fuzzy
+msgid "See what would change and how risky it is, with a restore point first."
+msgstr "என்ன மாறும், அது எவ்வளவு அபாயமானது என்று பாருங்கள்; முதலில் ஒரு மீட்பு புள்ளி உருவாக்கப்படும்."
+
+#: overlay/usr/bin/orchard-welcome:326
+#, fuzzy
+msgid "Restore points"
+msgstr "மீட்பு புள்ளிகள்"
+
+#: overlay/usr/bin/orchard-welcome:326
+#, fuzzy
+msgid "Snapshots you can go back to if something breaks."
+msgstr "ஏதாவது உடைந்தால் திரும்பச் செல்லக்கூடிய நகல்கள்."
+
+#: overlay/usr/bin/orchard-welcome:327 overlay/usr/bin/orchard-welcome:328
+#: overlay/usr/bin/orchard-welcome:330
+#, fuzzy
+msgid "Open"
+msgstr "திற"
+
+#: overlay/usr/bin/orchard-welcome:328
+#, fuzzy
+msgid "Drivers"
+msgstr "இயக்கிகள்"
+
+#: overlay/usr/bin/orchard-welcome:328
+#, fuzzy
+msgid "Graphics drivers, including NVIDIA and CUDA."
+msgstr "NVIDIA, CUDA உட்பட வரைகலை இயக்கிகள்."
+
+#: overlay/usr/bin/orchard-welcome:330
+#, fuzzy
+msgid "Antivirus, firewall and alerts."
+msgstr "வைரஸ் தடுப்பு, ஃபயர்வால் மற்றும் எச்சரிக்கைகள்."
+
+#: overlay/usr/bin/orchard-welcome:330
+#, fuzzy
+msgid "Orchard Guard"
+msgstr "Orchard Guard"
+
+#: overlay/usr/bin/orchard-welcome:332
+#, fuzzy
+msgid "Adds thousands of apps to Software."
+msgstr "Software-இல் ஆயிரக்கணக்கான பயன்பாடுகளைச் சேர்க்கும்."
+
+#: overlay/usr/bin/orchard-welcome:332
+#, fuzzy
+msgid "More apps from Flathub"
+msgstr "Flathub-இலிருந்து மேலும் பயன்பாடுகள்"
+
+#: overlay/usr/bin/orchard-welcome:333
+#, fuzzy
+msgid "Turn on"
+msgstr "இயக்கவும்"
+
+#: overlay/usr/bin/orchard-welcome:341
+#, fuzzy
+msgid "All Orchard tools"
+msgstr "எல்லா Orchard கருவிகளும்"
+
+#: overlay/usr/bin/orchard-welcome:341
+#, fuzzy
+msgid "Open this window again any time from the pineapple menu."
+msgstr "அன்னாசி மெனுவிலிருந்து இந்தச் சாளரத்தை எப்போது வேண்டுமானாலும் மீண்டும் திறக்கலாம்."
+
+#: overlay/usr/bin/orchard-welcome:346
+#: overlay/usr/lib/orchard/orchard_control.py:370
+#, fuzzy
+msgid "Control Centre"
+msgstr "Control Centre"
+
+#: overlay/usr/bin/orchard-welcome:346
+#, fuzzy
+msgid "Wi-Fi, dark mode, do not disturb. Super+S."
+msgstr "Wi-Fi, இருண்ட பயன்முறை, தொந்தரவு செய்யாதே. Super+S."
+
+#: overlay/usr/bin/orchard-welcome:348
+#, fuzzy
+msgid "Search anything. Super+Space."
+msgstr "எதையும் தேடுங்கள். Super+Space."
+
+#: overlay/usr/bin/orchard-welcome:348
+#, fuzzy
+msgid "Spotlight"
+msgstr "Spotlight"
+
+#: overlay/usr/bin/orchard-welcome:349
+#, fuzzy
+msgid "All your apps in a grid. F4."
+msgstr "உங்கள் எல்லா பயன்பாடுகளும் ஒரே கட்டத்தில். F4."
+
+#: overlay/usr/bin/orchard-welcome:349
+#, fuzzy
+msgid "Launchpad"
+msgstr "Launchpad"
+
+#: overlay/usr/bin/orchard-welcome:350
+#, fuzzy
+msgid "Describe a file and find it. Super+F."
+msgstr "ஒரு கோப்பை விவரித்து அதைக் கண்டறியுங்கள். Super+F."
+
+#: overlay/usr/bin/orchard-welcome:350
+#, fuzzy
+msgid "Find files"
+msgstr "கோப்புகளைக் கண்டறி"
+
+#: overlay/usr/bin/orchard-welcome:352 overlay/usr/bin/orchard-welcome:353
+#, fuzzy
+msgid "Orchard Agent"
+msgstr "Orchard Agent"
+
+#: overlay/usr/bin/orchard-welcome:352
+#, fuzzy
+msgid "Plans, asks first, then fixes and sets up. Super+C."
+msgstr "திட்டமிடும், முதலில் கேட்கும், பிறகு சரிசெய்து அமைக்கும். Super+C."
+
+#: overlay/usr/bin/orchard-welcome:354
+#, fuzzy
+msgid "A private AI model on this PC."
+msgstr "இந்தக் கணினியிலேயே இயங்கும் தனிப்பட்ட AI மாதிரி."
+
+#: overlay/usr/bin/orchard-welcome:354
+#, fuzzy
+msgid "Orchard AI"
+msgstr "Orchard AI"
+
+#: overlay/usr/bin/orchard-welcome:356
+#, fuzzy
+msgid "Ask AI"
+msgstr "AI-இடம் கேளுங்கள்"
+
+#: overlay/usr/bin/orchard-welcome:356
+#, fuzzy
+msgid "Ask a question anywhere. Super+A."
+msgstr "எங்கிருந்தும் ஒரு கேள்வி கேளுங்கள். Super+A."
+
+#: overlay/usr/bin/orchard-welcome:358
+#, fuzzy
+msgid "Press Super+V and speak."
+msgstr "Super+V அழுத்திப் பேசுங்கள்."
+
+#: overlay/usr/bin/orchard-welcome:358
+#, fuzzy
+msgid "Voice"
+msgstr "குரல்"
+
+#: overlay/usr/bin/orchard-welcome:360
+#, fuzzy
+msgid "Health check"
+msgstr "நலச் சோதனை"
+
+#: overlay/usr/bin/orchard-welcome:360
+#, fuzzy
+msgid "Orchard Doctor finds and fixes problems."
+msgstr "Orchard Doctor சிக்கல்களைக் கண்டறிந்து சரிசெய்யும்."
+
+#: overlay/usr/bin/orchard-welcome:362
+#, fuzzy
+msgid "Update safely with a restore point."
+msgstr "மீட்பு புள்ளியுடன் பாதுகாப்பாகப் புதுப்பிக்கவும்."
+
+#: overlay/usr/bin/orchard-welcome:364
+#, fuzzy
+msgid "Clean up"
+msgstr "சுத்தம் செய்"
+
+#: overlay/usr/bin/orchard-welcome:364
+#, fuzzy
+msgid "Free disk space in one click."
+msgstr "ஒரே சொடுக்கில் வட்டு இடத்தை விடுவிக்கவும்."
+
+#: overlay/usr/bin/orchard-welcome:366
+#, fuzzy
+msgid "Browse the Software store."
+msgstr "Software கடையில் உலாவுங்கள்."
+
+#: overlay/usr/bin/orchard-welcome:366
+#, fuzzy
+msgid "Get apps"
+msgstr "பயன்பாடுகளைப் பெறுங்கள்"
+
+#: overlay/usr/bin/orchard-welcome:368
+#, fuzzy
+msgid "Activity Monitor"
+msgstr "செயல்பாட்டுக் கண்காணிப்பு"
+
+#: overlay/usr/bin/orchard-welcome:368
+#, fuzzy
+msgid "What is using CPU and memory."
+msgstr "CPU மற்றும் நினைவகத்தை எது பயன்படுத்துகிறது."
+
+#: overlay/usr/bin/orchard-welcome:370
+#, fuzzy
+msgid "Every shortcut on one sheet. Super+/."
+msgstr "எல்லா குறுக்குவழிகளும் ஒரே தாளில். Super+/."
+
+#: overlay/usr/bin/orchard-welcome:370
+#: overlay/usr/lib/orchard/orchard_control.py:424
+#, fuzzy
+msgid "Keyboard shortcuts"
+msgstr "விசைப்பலகைக் குறுக்குவழிகள்"
+
+#: overlay/usr/bin/orchard-welcome:372
+#, fuzzy
+msgid "Displays, network, keyboard and more."
+msgstr "திரைகள், பிணையம், விசைப்பலகை மற்றும் பல."
+
+#: overlay/usr/bin/orchard-welcome:372
+#, fuzzy
+msgid "System Settings"
+msgstr "கணினி அமைப்புகள்"
+
+#: overlay/usr/bin/orchard-welcome:374
+#, fuzzy
+msgid "Light or dark, keys and safety."
+msgstr "ஒளிர்வான அல்லது இருண்ட, விசைகள் மற்றும் பாதுகாப்பு."
+
+#: overlay/usr/bin/orchard-welcome:374
+#, fuzzy
+msgid "Take the tour again"
+msgstr "சுற்றுப்பயணத்தை மீண்டும் செய்"
+
+#: overlay/usr/bin/orchard-welcome:380
+#, fuzzy
+msgid "Show this window at login"
+msgstr "உள்நுழையும்போது இந்தச் சாளரத்தைக் காட்டு"
+
+#: overlay/usr/lib/orchard/orchard_control.py:204
+#, fuzzy
+msgid "Balanced"
+msgstr "சமநிலை"
+
+#: overlay/usr/lib/orchard/orchard_control.py:204
+#, fuzzy
+msgid "Performance"
+msgstr "செயல்திறன்"
+
+#: overlay/usr/lib/orchard/orchard_control.py:204
+#, fuzzy
+msgid "Power saver"
+msgstr "மின் சேமிப்பு"
+
+#: overlay/usr/lib/orchard/orchard_control.py:224
+#, fuzzy
+msgid "English"
+msgstr "ஆங்கிலம்"
+
+#: overlay/usr/lib/orchard/orchard_control.py:224
+#, fuzzy
+msgid "Sinhala (Wijesekara)"
+msgstr "சிங்களம் (விஜேசேகர)"
+
+#: overlay/usr/lib/orchard/orchard_control.py:225
+#, fuzzy
+msgid "Sinhala (Singlish)"
+msgstr "சிங்களம் (Singlish)"
+
+#: overlay/usr/lib/orchard/orchard_control.py:225
+#, fuzzy
+msgid "Tamil (Sri Lanka)"
+msgstr "தமிழ் (இலங்கை)"
+
+#: overlay/usr/lib/orchard/orchard_control.py:226
+#, fuzzy
+msgid "Tamil 99"
+msgstr "தமிழ் 99"
+
+#: overlay/usr/lib/orchard/orchard_control.py:254
+#, fuzzy
+msgid "Power mode"
+msgstr "மின் பயன்முறை"
+
+#: overlay/usr/lib/orchard/orchard_control.py:256
+#, fuzzy
+msgid "Typing"
+msgstr "தட்டச்சு"
+
+#: overlay/usr/lib/orchard/orchard_control.py:282
+#, fuzzy
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
+#: overlay/usr/lib/orchard/orchard_control.py:283
+#, fuzzy
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+#: overlay/usr/lib/orchard/orchard_control.py:284
+#, fuzzy
+msgid "Dark mode"
+msgstr "இருண்ட பயன்முறை"
+
+#: overlay/usr/lib/orchard/orchard_control.py:285
+#, fuzzy
+msgid "Do not disturb"
+msgstr "தொந்தரவு செய்யாதே"
+
+#: overlay/usr/lib/orchard/orchard_control.py:289
+#, fuzzy
+msgid "Screen reader"
+msgstr "திரை வாசிப்பான்"
+
+#: overlay/usr/lib/orchard/orchard_control.py:291
+#, fuzzy
+msgid "On-screen keyboard"
+msgstr "திரை விசைப்பலகை"
+
+#: overlay/usr/lib/orchard/orchard_control.py:292
+#, fuzzy
+msgid "Security fixes"
+msgstr "பாதுகாப்புத் திருத்தங்கள்"
+
+#: overlay/usr/lib/orchard/orchard_control.py:400
+#, fuzzy
+msgid "Sound"
+msgstr "ஒலி"
+
+#: overlay/usr/lib/orchard/orchard_control.py:401
+#, fuzzy
+msgid "Display"
+msgstr "திரை"
+
+#: overlay/usr/lib/orchard/orchard_control.py:415
+#, fuzzy
+msgid "{} level"
+msgstr "{} அளவு"
+
+#: overlay/usr/lib/orchard/orchard_control.py:422
+#, fuzzy
+msgid "Screenshot"
+msgstr "திரைப்பிடிப்பு"
+
+#: overlay/usr/lib/orchard/orchard_control.py:423
+#, fuzzy
+msgid "All settings"
+msgstr "எல்லா அமைப்புகளும்"
+
+#: overlay/usr/lib/orchard/orchard_control.py:425
+#, fuzzy
+msgid "Lock screen"
+msgstr "திரையைப் பூட்டு"
+
+#: overlay/usr/lib/orchard/orchard_control.py:426
+#, fuzzy
+msgid "Power off, restart or log out"
+msgstr "அணை, மறுதொடக்கம் அல்லது வெளியேறு"
+
+#: overlay/usr/lib/orchard/orchard_control.py:462
+#: overlay/usr/lib/orchard/orchard_control.py:477
+#, fuzzy
+msgid "Not available"
+msgstr "கிடைக்கவில்லை"
+
+#: overlay/usr/lib/orchard/orchard_control.py:481
+#, fuzzy
+msgid "Off"
+msgstr "அணைப்பில்"
+
+#: overlay/usr/lib/orchard/orchard_control.py:481
+#, fuzzy
+msgid "On"
+msgstr "இயக்கத்தில்"

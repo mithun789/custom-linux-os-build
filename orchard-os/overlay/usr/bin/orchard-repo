@@ -5,6 +5,9 @@
 #   orchard-repo status    is the repository set up, and which Orchard packages are installed
 #   orchard-repo enable    add the repository's key and apt source, then refresh the package lists
 #   orchard-repo disable   remove the apt source (installed packages stay)
+#   orchard-repo channel [stable|testing]
+#                          show or change the channel: stable (default) gets released
+#                          versions; testing also gets every change as soon as it is merged
 #   orchard-repo adopt     install the Orchard packages on an Orchard OS 1.2 system
 #                          that was installed from an ISO (its tools were plain files)
 #
@@ -28,9 +31,15 @@ need_root() {
 
 series() { . /etc/os-release; echo "${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"; }
 
+current_channel() {
+    if [[ -f $SOURCES ]] && grep -qE '^Suites:.*\bnoble-testing\b' "$SOURCES"; then echo testing; else echo stable; fi
+}
+
+suites_for() { [[ $1 == testing ]] && echo "noble noble-testing" || echo "noble"; }
+
 status() {
     if [[ -f $SOURCES ]]; then
-        echo "Orchard repository: on ($URL)"
+        echo "Orchard repository: on ($URL), $(current_channel) channel"
     else
         echo "Orchard repository: off (turn it on with: sudo orchard-repo enable)"
     fi
@@ -64,11 +73,12 @@ enable() {
         install -m 0644 "$tmp" "$KEYRING"
         rm -f "$tmp"
     fi
+    local suites; suites="$(suites_for "${CHANNEL:-$(current_channel)}")"
     cat > "$SOURCES" <<EOF
 # Orchard OS packages: Orchard's own tools, updated like any other package.
 Types: deb
 URIs: $URL
-Suites: noble
+Suites: $suites
 Components: main
 Signed-By: $KEYRING
 EOF
@@ -81,6 +91,32 @@ disable() {
     need_root disable "$@"
     rm -f "$SOURCES"
     echo "The Orchard repository is off. Installed Orchard packages stay, but get no more updates."
+}
+
+channel() {
+    local want="${1:-}"
+    if [[ -z $want ]]; then
+        echo "$(current_channel)"
+        return 0
+    fi
+    case "$want" in
+        stable|testing) ;;
+        *) echo "unknown channel: $want (stable or testing)" >&2; exit 2 ;;
+    esac
+    need_root channel "$@"
+    if [[ ! -f $SOURCES ]]; then
+        CHANNEL=$want enable
+        return 0
+    fi
+    # Change only the Suites line, keeping a mirror URL or any other edit.
+    sed -i -E "s/^Suites:.*/Suites: $(suites_for "$want")/" "$SOURCES"
+    apt-get update -q 2>&1 | tail -3 || true
+    if [[ $want == testing ]]; then
+        echo "Testing channel on: Orchard updates arrive as soon as they are merged, before a release."
+    else
+        echo "Stable channel on: Orchard updates arrive with releases."
+        echo "Packages already newer than the stable ones stay until stable catches up."
+    fi
 }
 
 adopt() {
@@ -103,6 +139,7 @@ case "${1:-status}" in
     enable) shift; enable "$@" ;;
     disable) shift; disable "$@" ;;
     adopt) shift; adopt "$@" ;;
-    -h|--help|help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
+    channel) shift; channel "$@" ;;
+    -h|--help|help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) echo "unknown command: $1 (try: orchard-repo help)" >&2; exit 2 ;;
 esac

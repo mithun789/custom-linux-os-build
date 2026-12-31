@@ -39,8 +39,32 @@ the image.
 ## Publishing (GitHub Pages)
 
 `.github/workflows/orchard-apt.yml` builds and tests the packages on every pull
-request, and on every push to `main` publishes the signed repository at
-<https://mithun789.github.io/custom-linux-os-build/apt>.
+request and publishes the signed repository at
+<https://mithun789.github.io/custom-linux-os-build/apt> in two suites:
+
+| Suite | Channel | Gets a new build |
+|---|---|---|
+| `noble-testing` | testing | on every push to `main` |
+| `noble` | stable (what installed systems use) | on a release tag (`v*`), or a manual run of the workflow with **promote** ticked |
+
+So a merge reaches testing computers first; stable computers get it when you
+release or promote it (Actions > Orchard apt packages > Run workflow > tick
+*promote*). Each suite lists the newest 3 versions of every package, so a
+computer can go back to an earlier one:
+
+```sh
+apt-cache madison orchard-system                 # versions on offer
+sudo apt install orchard-system=1.3.141          # go back to one of them
+```
+
+Switch a computer to testing with `sudo orchard-repo channel testing`, and back
+with `sudo orchard-repo channel stable`.
+
+GitHub Pages replaces the whole site on each deploy, so the publish job first
+downloads both suites as they are published now (`fetch-apt-repo.py`, which
+checks the Release signature and every checksum), then builds the new site from
+those packages plus the new ones. If the stable suite can't be downloaded and
+checked, nothing is published.
 
 One-time setup by the repository owner:
 

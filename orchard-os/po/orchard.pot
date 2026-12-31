@@ -1,0 +1,436 @@
+# Orchard OS: translations of Orchard's own windows (Welcome, Control Centre).
+# Made by po/update.sh from the source; do not edit by hand.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Orchard OS\n"
+"Report-Msgid-Bugs-To: https://github.com/mithun789/custom-linux-os-build/issues\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: overlay/usr/bin/orchard-welcome:65
+msgid "Spotlight: open apps, files and settings by typing"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:66
+msgid "Launchpad: all your apps in a grid"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:67
+msgid "Control Centre: Wi-Fi, dark mode, do not disturb, sound"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:68
+msgid "Snap a window to half the screen"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:69
+msgid "Orchard Agent: ask it to fix or set up anything"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:70
+msgid "Every other shortcut, on one sheet"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:106 overlay/usr/bin/orchard-welcome:236
+msgid "Welcome to Orchard OS"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:127
+msgid "Back"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:130 overlay/usr/bin/orchard-welcome:167
+msgid "Next"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:167
+msgid "Done"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:167 overlay/usr/bin/orchard-welcome:253
+msgid "Get started"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:239
+msgid ""
+"A calm, fast desktop on Ubuntu 24.04 LTS. This short tour sets up how it "
+"looks and shows you around. Every step can be skipped."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:246
+msgid "Install Orchard OS"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:251
+msgid "Try it first"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:262
+msgid "Make it yours"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:262
+msgid "Pick a look. You can switch any time in Control Centre (Super+S)."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:266
+msgid "Dark"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:266
+msgid "Light"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:279
+msgid "{} appearance"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:286
+#: overlay/usr/lib/orchard/orchard_control.py:288
+msgid "Larger text"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:286
+msgid "Makes text and controls easier to read."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:287
+#: overlay/usr/lib/orchard/orchard_control.py:286
+msgid "Night light"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:287
+msgid "Warmer colours that are easier on the eyes at night."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:288
+#: overlay/usr/lib/orchard/orchard_control.py:287
+msgid "Reduce transparency"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:288
+msgid "Solid menu bar, dock and windows."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:305
+msgid "Six keys worth knowing"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:305
+msgid "Super is the key with the Windows or Command logo."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:314
+msgid "See all shortcuts"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:320
+msgid "Safe and up to date"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:321
+msgid ""
+"Orchard checks for updates for you and asks before it installs anything."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:323 overlay/usr/bin/orchard-welcome:362
+msgid "Software updates"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:324
+msgid "Check now"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:324
+msgid "See what would change and how risky it is, with a restore point first."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:326
+msgid "Restore points"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:326
+msgid "Snapshots you can go back to if something breaks."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:327 overlay/usr/bin/orchard-welcome:328
+#: overlay/usr/bin/orchard-welcome:330
+msgid "Open"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:328
+msgid "Drivers"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:328
+msgid "Graphics drivers, including NVIDIA and CUDA."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:330
+msgid "Antivirus, firewall and alerts."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:330
+msgid "Orchard Guard"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:332
+msgid "Adds thousands of apps to Software."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:332
+msgid "More apps from Flathub"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:333
+msgid "Turn on"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:341
+msgid "All Orchard tools"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:341
+msgid "Open this window again any time from the pineapple menu."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:346
+#: overlay/usr/lib/orchard/orchard_control.py:370
+msgid "Control Centre"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:346
+msgid "Wi-Fi, dark mode, do not disturb. Super+S."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:348
+msgid "Search anything. Super+Space."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:348
+msgid "Spotlight"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:349
+msgid "All your apps in a grid. F4."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:349
+msgid "Launchpad"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:350
+msgid "Describe a file and find it. Super+F."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:350
+msgid "Find files"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:352 overlay/usr/bin/orchard-welcome:353
+msgid "Orchard Agent"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:352
+msgid "Plans, asks first, then fixes and sets up. Super+C."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:354
+msgid "A private AI model on this PC."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:354
+msgid "Orchard AI"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:356
+msgid "Ask AI"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:356
+msgid "Ask a question anywhere. Super+A."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:358
+msgid "Press Super+V and speak."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:358
+msgid "Voice"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:360
+msgid "Health check"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:360
+msgid "Orchard Doctor finds and fixes problems."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:362
+msgid "Update safely with a restore point."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:364
+msgid "Clean up"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:364
+msgid "Free disk space in one click."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:366
+msgid "Browse the Software store."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:366
+msgid "Get apps"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:368
+msgid "Activity Monitor"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:368
+msgid "What is using CPU and memory."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:370
+msgid "Every shortcut on one sheet. Super+/."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:370
+#: overlay/usr/lib/orchard/orchard_control.py:424
+msgid "Keyboard shortcuts"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:372
+msgid "Displays, network, keyboard and more."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:372
+msgid "System Settings"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:374
+msgid "Light or dark, keys and safety."
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:374
+msgid "Take the tour again"
+msgstr ""
+
+#: overlay/usr/bin/orchard-welcome:380
+msgid "Show this window at login"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:204
+msgid "Balanced"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:204
+msgid "Performance"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:204
+msgid "Power saver"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:224
+msgid "English"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:224
+msgid "Sinhala (Wijesekara)"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:225
+msgid "Sinhala (Singlish)"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:225
+msgid "Tamil (Sri Lanka)"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:226
+msgid "Tamil 99"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:254
+msgid "Power mode"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:256
+msgid "Typing"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:282
+msgid "Wi-Fi"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:283
+msgid "Bluetooth"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:284
+msgid "Dark mode"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:285
+msgid "Do not disturb"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:289
+msgid "Screen reader"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:291
+msgid "On-screen keyboard"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:292
+msgid "Security fixes"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:400
+msgid "Sound"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:401
+msgid "Display"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:415
+msgid "{} level"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:422
+msgid "Screenshot"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:423
+msgid "All settings"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:425
+msgid "Lock screen"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:426
+msgid "Power off, restart or log out"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:462
+#: overlay/usr/lib/orchard/orchard_control.py:477
+msgid "Not available"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:481
+msgid "Off"
+msgstr ""
+
+#: overlay/usr/lib/orchard/orchard_control.py:481
+msgid "On"
+msgstr ""

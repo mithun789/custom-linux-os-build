@@ -42,7 +42,7 @@ Screenshots come from the automated QEMU test run.
 
 **Security and reliability**
 - **Secure Boot**: the ISO and installed systems boot through Ubuntu's Microsoft-signed shim and signed GRUB and kernel, so Secure Boot can stay on (also for Windows 11 dual boot)
-- **Orchard updates as packages**: Orchard's own tools (agent, Autopilot, Doctor, desktop, themes) are Debian packages from the signed Orchard apt repository, so fixes reach installed systems as normal updates (see [orchard-os/packaging](orchard-os/packaging/README.md))
+- **Orchard updates as packages**: Orchard's own tools (agent, Autopilot, Doctor, desktop, themes) are Debian packages from the signed Orchard apt repository, so fixes reach installed systems as normal updates. Two channels: **stable** (the default) gets each release, **testing** gets every change as soon as it is merged (`sudo orchard-repo channel testing`). The newest 3 versions of each package stay available, so `sudo apt install orchard-system=VERSION` goes back to an earlier one (see [orchard-os/packaging](orchard-os/packaging/README.md))
 - **Orchard Doctor** (`orchard-doctor`, or Health check in the Welcome app): one read-only check of services, disk space, memory, updates and pending reboots, network, firewall and Guard alerts, journal errors, clock, graphics drivers, local AI and restore points, with a plain fix for each problem. `--explain` has the AI explain the report, `--fix` hands it to Orchard Agent (every change still asks first)
 - **Orchard Guard**: checks every 5 minutes for new listening ports, failed logins and sudo attempts, programs running from `/tmp` or `/dev/shm`, long CPU hogs (crypto miners), and changes to users, sudoers, SSH and services. Alerts show as desktop notifications and go to `/var/log/orchard/guard-alerts.log`
 - ClamAV antivirus with daily scans of Downloads and temp folders (`orchard-guard scan` for on-demand scans, ClamTk for a GUI)
@@ -62,6 +62,7 @@ Screenshots come from the automated QEMU test run.
 **Languages and accessibility**
 - Type in **Sinhala** (Wijesekara and Singlish) and **Tamil** (Sri Lankan Renganathan and Tamil 99) in every app: `Super+I` switches, or the Typing tile in Control Centre. Sinhala and Tamil fonts and locales are included
 - Screen reader (Orca) and on-screen keyboard (Onboard), each one click in Control Centre, plus Larger text and Reduce transparency
+- Welcome and Control Centre can be translated (gettext). Sinhala and Tamil drafts are in [orchard-os/po](orchard-os/po/README.md), waiting for a speaker to check them; until then those windows stay English
 
 **Apps and system**
 - Visual Studio Code (from Microsoft's repository), LibreOffice Writer, Calc and Impress
@@ -148,7 +149,7 @@ Full instructions, the layout of the build system and how to change things: [orc
 
 ## Tests
 
-`orchard-os/test/qemu-test.py` boots the ISO in QEMU on BIOS, UEFI and UEFI with Secure Boot, checks the live desktop and installer, installs to a virtual disk and boots the installed system (also with Secure Boot on). `.github/workflows/orchard-apt.yml` builds the Orchard packages, installs them on clean Ubuntu 24.04 (amd64, and arm64 with a pretend Jetson) and publishes the apt repository from `main`. The GitHub Actions workflow `.github/workflows/orchard-iso.yml` runs unit tests for the Orchard tools (`orchard-os/test/test_tools.py`), the build, these tests and a full graphical install with Calamares, and publishes the ISO when you push a `v*` tag only after the graphical install passes. To re-test an ISO from an earlier run without rebuilding, start the workflow by hand with `iso_run_id` set to that run.
+`orchard-os/test/qemu-test.py` boots the ISO in QEMU on BIOS, UEFI and UEFI with Secure Boot, checks the live desktop and installer, installs to a virtual disk and boots the installed system (also with Secure Boot on). `.github/workflows/orchard-apt.yml` builds the Orchard packages, installs them on clean Ubuntu 24.04 (amd64, and arm64 with a pretend Jetson) and publishes the apt repository: every push to `main` to the testing suite, a `v*` tag (or a manual run with *promote*) to stable. The GitHub Actions workflow `.github/workflows/orchard-iso.yml` runs unit tests for the Orchard tools (`orchard-os/test/test_tools.py`), the build, these tests and a full graphical install with Calamares, and publishes the ISO when you push a `v*` tag only after the graphical install passes. To re-test an ISO from an earlier run without rebuilding, start the workflow by hand with `iso_run_id` set to that run.
 
 ## Earlier versions
 
