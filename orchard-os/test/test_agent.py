@@ -334,6 +334,12 @@ class Permissions(TempHome):
             self.assertNotIn("svc_value", read["content"])
             self.assertNotIn("gsk_env", read["content"])
 
+    def test_command_sent_as_a_list(self):
+        t = oa.Tools("yolo", approver())
+        self.assertEqual(t.call("run_command", {"command": ["echo", "hello world"]})["stdout"], "hello world\n")
+        self.assertEqual(t.call("run_command", {"command": ["echo hi"]})["stdout"], "hi\n")
+        self.assertIn("one string", t.call("run_command", {"command": ""})["error"])
+
     def test_allow_and_deny_rules(self):
         t = oa.Tools("ask", approver(), cfg={"allow": ["git status"], "deny": ["rm -rf"]})
         self.assertEqual(t.needs_approval_cmd("git status")[0], "run")

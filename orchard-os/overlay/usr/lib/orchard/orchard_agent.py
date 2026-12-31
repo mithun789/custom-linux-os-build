@@ -1220,6 +1220,12 @@ class Tools:
 
     # -- commands
     def t_run_command(self, command, timeout=120):
+        if isinstance(command, (list, tuple)):
+            # Small models sometimes send ["uname", "-s"] instead of "uname -s".
+            parts = [str(c) for c in command]
+            command = parts[0] if len(parts) == 1 else shlex.join(parts)
+        if not isinstance(command, str) or not command.strip():
+            return {"error": "run_command needs the command as one string, for example \"uname -s\"."}
         decision, why = self.needs_approval_cmd(command)
         if decision == "block":
             log_event("denied", tool="run_command", command=command, why=why)
