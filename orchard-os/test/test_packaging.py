@@ -178,5 +178,43 @@ class Build(unittest.TestCase):
             self.assertTrue((repo / f).exists(), f)
 
 
+class ReleaseSteps(unittest.TestCase):
+    """Runs the release job's split and notes steps on a small fake ISO and follows the notes."""
+
+    def test_split_iso_notes_join_and_check(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("PyYAML not installed")
+        import os
+        wf = yaml.safe_load((ROOT.parent / ".github" / "workflows" / "orchard-iso.yml").read_text())
+        self.assertIn("schedule", wf[True] if True in wf else wf["on"])   # weekly build of main
+        steps = {st.get("name"): st["run"] for st in wf["jobs"]["release"]["steps"] if "run" in st}
+        split = next(v for k, v in steps.items() if k.startswith("Split ISO"))
+        notes = steps["Release notes"].replace("${{ inputs.release_tag || github.ref_name }}", "v9.9")
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            out = d / "out"
+            out.mkdir()
+            iso = "orchard-os-9.9-amd64.iso"
+            (out / iso).write_bytes(os.urandom(3000))
+            subprocess.run(f"sha256sum {iso} > {iso}.sha256", shell=True, cwd=out, check=True)
+            subprocess.run(["bash", "-e", "-c", split.replace("2147483648", "1000").replace("1900M", "1500")],
+                           cwd=d, check=True, capture_output=True)
+            self.assertFalse((out / iso).exists())
+            subprocess.run(["bash", "-e", "-c", notes], cwd=d, check=True, capture_output=True,
+                           env={**os.environ, "RUNNER_TEMP": str(d)})
+            text = (d / "release-notes.md").read_text()
+            self.assertIn("copy /b orchard-os-9.9-amd64.iso.part00 + orchard-os-9.9-amd64.iso.part01 " + iso, text)
+            self.assertIn("certutil -hashfile " + iso, text)
+            linux = text.split("```")[1].strip().splitlines()
+            res = subprocess.run(" && ".join(linux), shell=True, cwd=out, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertIn(f"{iso}: OK", res.stdout)
+            res = subprocess.run("sha256sum -c orchard-os-9.9-amd64-parts.sha256", shell=True, cwd=out,
+                                 capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
