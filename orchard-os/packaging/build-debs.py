@@ -77,6 +77,7 @@ RULES = [
     ("orchard-ai", "usr/lib/orchard/orchard_find.py", None),
     ("orchard-ai", "usr/lib/orchard/orchard_voice.py", None),
     ("orchard-ai", "usr/lib/orchard/orchard-askpass", None),
+    ("orchard-ai", "etc/apparmor.d/orchard-bwrap", None),
     ("orchard-ai", "usr/share/applications/orchard-agent.desktop", None),
     ("orchard-ai", "usr/share/applications/orchard-ai.desktop", None),
     ("orchard-ai", "usr/share/applications/orchard-ask-ai.desktop", None),

@@ -54,6 +54,9 @@ jobs:
         run: |
           # bubblewrap is the agent's sandbox (an orchard-ai dependency); its tests are skipped without it.
           sudo apt-get install -y -q bubblewrap
+          # Orchard's AppArmor profile for bwrap (Ubuntu 24.04 limits user namespaces); loading it also checks it.
+          sudo install -m 0644 orchard-os/overlay/etc/apparmor.d/orchard-bwrap /etc/apparmor.d/orchard-bwrap
+          sudo apparmor_parser -r /etc/apparmor.d/orchard-bwrap
           python3 orchard-os/test/test_agent.py 2>&1 | tee agent-tests.txt
           ! grep -q "skipped 'bubblewrap is not available here'" agent-tests.txt
       - name: Orchard Agent end to end with a scripted model

@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+# Load the AppArmor profile that lets Orchard Agent's bubblewrap sandbox make user namespaces.
+# In a chroot (the ISO build) this fails quietly; AppArmor loads it at the next boot.
+if [ "$1" = configure ] && [ -x /usr/sbin/apparmor_parser ] && [ -f /etc/apparmor.d/orchard-bwrap ]; then
+    if aa-enabled --quiet 2>/dev/null; then
+        apparmor_parser -r -T -W /etc/apparmor.d/orchard-bwrap 2>/dev/null || true
+    fi
+fi
+exit 0
