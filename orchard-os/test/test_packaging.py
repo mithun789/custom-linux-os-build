@@ -167,5 +167,60 @@ class Build(unittest.TestCase):
             self.assertTrue((repo / f).exists(), f)
 
 
+class Translations(unittest.TestCase):
+    """Welcome and Control Centre can be translated; drafts stay English until reviewed."""
+    PO = ROOT / "po"
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(PKG))
+        import po
+        cls.po = po
+
+    def test_template_is_up_to_date(self):
+        import shutil as sh
+        if not sh.which("xgettext"):
+            self.skipTest("gettext not installed")
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["xgettext", "--language=Python", "--keyword=_", "--keyword=N_", "--from-code=UTF-8",
+                            "--omit-header", "--sort-by-file", "-o", f"{d}/new.pot",
+                            str(ROOT / "overlay/usr/bin/orchard-welcome"),
+                            str(ROOT / "overlay/usr/lib/orchard/orchard_control.py")], check=True, cwd=ROOT)
+            new = {e["msgid"] for e in self.po.parse(f"{d}/new.pot") if e["msgid"]}
+        have = {e["msgid"] for e in self.po.parse(self.PO / "orchard.pot") if e["msgid"]}
+        self.assertEqual(new, have, "run orchard-os/po/update.sh")
+
+    def test_translations_match_the_template(self):
+        for f in self.PO.glob("*.po"):
+            self.assertEqual(self.po.check(self.PO / "orchard.pot", f), [], f.name)
+
+    def test_drafts_are_not_used_until_reviewed(self):
+        import gettext
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "si.po"
+            src.write_text('msgid ""\nmsgstr "Content-Type: text/plain; charset=UTF-8\\n"\n\n'
+                           'msgid "Back"\nmsgstr "ආපසු"\n\n#, fuzzy\nmsgid "Next"\nmsgstr "ඊළඟ"\n', encoding="utf-8")
+            self.po.write_mo(self.po.parse(src), Path(d) / "si/LC_MESSAGES/orchard.mo")
+            t = gettext.translation("orchard", d, languages=["si"])
+            self.assertEqual(t.gettext("Back"), "ආපසු")
+            self.assertEqual(t.gettext("Next"), "Next")
+
+    def test_desktop_package_has_the_translations(self):
+        with tempfile.TemporaryDirectory() as d:
+            bd.main(["--out", d, "--no-artwork", "--version", "1.2.7", "--only", "orchard-desktop"])
+            deb = next(Path(d).glob("orchard-desktop_*.deb"))
+            files = contents(deb)
+        self.assertIn("/usr/share/locale/si/LC_MESSAGES/orchard.mo", files)
+        self.assertIn("/usr/share/locale/ta/LC_MESSAGES/orchard.mo", files)
+
+    def test_windows_use_gettext(self):
+        welcome = (ROOT / "overlay/usr/bin/orchard-welcome").read_text()
+        control = (ROOT / "overlay/usr/lib/orchard/orchard_control.py").read_text()
+        for text in (welcome, control):
+            self.assertIn('gettext.translation("orchard"', text)
+        self.assertIn('_("Welcome to Orchard OS")', welcome)
+        self.assertIn('N_("Dark mode")', control)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
