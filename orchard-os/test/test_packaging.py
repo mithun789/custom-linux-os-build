@@ -122,6 +122,17 @@ class Build(unittest.TestCase):
         self.assertTrue(agent.startswith("-rwxr-xr-x"), agent)
         self.assertIn("root/root", agent)
 
+    def test_agent_sandbox_profile(self):
+        self.assertIn("/etc/apparmor.d/orchard-bwrap", contents(self.debs["orchard-ai"]))
+        self.assertIn("bubblewrap", field(self.debs["orchard-ai"], "Depends"))
+        with tempfile.TemporaryDirectory() as t:
+            subprocess.run(["dpkg-deb", "-e", str(self.debs["orchard-ai"]), t], check=True)
+            self.assertIn("apparmor_parser -r", Path(t, "postinst").read_text())
+            self.assertIn("apparmor_parser -R", Path(t, "prerm").read_text())
+        prof = (ROOT / "overlay/etc/apparmor.d/orchard-bwrap").read_text()
+        self.assertIn("profile orchard-bwrap /usr/bin/bwrap", prof)
+        self.assertIn("userns,", prof)
+
     def test_conffiles_and_diversions(self):
         with tempfile.TemporaryDirectory() as t:
             subprocess.run(["dpkg-deb", "-e", str(self.debs["orchard-system"]), t], check=True)
@@ -279,6 +290,42 @@ class AptChannels(unittest.TestCase):
         self.assertEqual(out, "testing")
         self.assertIn("URIs: https://mirror.example/apt", src.read_text())
         self.assertIn("Suites: noble noble-testing", src.read_text())
+class ReleaseSteps(unittest.TestCase):
+    """Runs the release job's split and notes steps on a small fake ISO and follows the notes."""
+
+    def test_split_iso_notes_join_and_check(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("PyYAML not installed")
+        import os
+        wf = yaml.safe_load((ROOT.parent / ".github" / "workflows" / "orchard-iso.yml").read_text())
+        self.assertIn("schedule", wf[True] if True in wf else wf["on"])   # weekly build of main
+        steps = {st.get("name"): st["run"] for st in wf["jobs"]["release"]["steps"] if "run" in st}
+        split = next(v for k, v in steps.items() if k.startswith("Split ISO"))
+        notes = steps["Release notes"].replace("${{ inputs.release_tag || github.ref_name }}", "v9.9")
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            out = d / "out"
+            out.mkdir()
+            iso = "orchard-os-9.9-amd64.iso"
+            (out / iso).write_bytes(os.urandom(3000))
+            subprocess.run(f"sha256sum {iso} > {iso}.sha256", shell=True, cwd=out, check=True)
+            subprocess.run(["bash", "-e", "-c", split.replace("2147483648", "1000").replace("1900M", "1500")],
+                           cwd=d, check=True, capture_output=True)
+            self.assertFalse((out / iso).exists())
+            subprocess.run(["bash", "-e", "-c", notes], cwd=d, check=True, capture_output=True,
+                           env={**os.environ, "RUNNER_TEMP": str(d)})
+            text = (d / "release-notes.md").read_text()
+            self.assertIn("copy /b orchard-os-9.9-amd64.iso.part00 + orchard-os-9.9-amd64.iso.part01 " + iso, text)
+            self.assertIn("certutil -hashfile " + iso, text)
+            linux = text.split("```")[1].strip().splitlines()
+            res = subprocess.run(" && ".join(linux), shell=True, cwd=out, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertIn(f"{iso}: OK", res.stdout)
+            res = subprocess.run("sha256sum -c orchard-os-9.9-amd64-parts.sha256", shell=True, cwd=out,
+                                 capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
 
 if __name__ == "__main__":

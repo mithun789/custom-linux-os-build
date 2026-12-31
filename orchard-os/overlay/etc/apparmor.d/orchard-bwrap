@@ -1,0 +1,16 @@
+# Lets bubblewrap make user namespaces, which Orchard Agent's sandbox needs.
+#
+# Ubuntu 24.04 only allows programs it has a profile for to make unprivileged
+# user namespaces (kernel.apparmor_restrict_unprivileged_userns=1). It ships
+# the same kind of profile for flatpak (which runs bwrap), chrome, code and
+# others. Like those, this one only names the program and allows userns.
+
+abi <abi/4.0>,
+include <tunables/global>
+
+profile orchard-bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+
+  # Site-specific additions and overrides. See local/README for details.
+  include if exists <local/orchard-bwrap>
+}

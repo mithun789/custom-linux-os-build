@@ -84,30 +84,63 @@ ALWAYS_ASK = [
     r"\bapt(-get)?\s+(-\S+\s+)*(full-|dist-)?upgrade\b", r"\bdo-release-upgrade\b",
     r"\btimeshift\b.*--(restore|delete)", r"\borchard-autopilot\s+(apply|rollback|release-upgrade)",
     r"\borchard-update\b",
+    # Wiping a home folder, or the root with --no-preserve-root.
+    r"\brm\s+.*--no-preserve-root", r"\brm\s+(-\S+\s+)*\"?(~|\$HOME|\$\{HOME\})/?\*?\"?(\s|$)",
+    r"\brm\s+(-\S+\s+)*/home(/[^/\s]+)?/?\*?(\s|$)", r"\brm\s+(-\S+\s+)*/\*(\s|$)",
+    r"\bchmod\s+(-\S+\s+)*-R\s+\S+\s+(~|\$HOME|/home)/?(\s|$)",
+    r"\bchown\s+(-\S+\s+)*-R\s+\S+\s+(~|\$HOME|/home)/?(\s|$)",
+    # Running a script straight from the internet, in any form.
+    r"\b(ba|z|da|)sh\s+(-\S+\s+)*<\(\s*(curl|wget)\b", r"\b(source|\.)\s+<\(", r"\$\(\s*(curl|wget)\b",
+    r"`\s*(curl|wget)\b", r"(curl|wget)[^|]*\|\s*(sudo\s+)?(python3?|perl|ruby|node)\b",
+    # One-line scripts that delete files or run other programs.
+    r"\b(python3?|perl|ruby|node)\s+(-\S+\s+)*-[ce]\s+.*\b(rmtree|remove|unlink|rmdir|system|subprocess|exec|spawn|"
+    r"popen|child_process)\b",
 ]
-# First words of commands that only read state; 'auto' and 'plan' run them without asking.
+# Commands that only read state; 'auto' and 'plan' run them without asking. A command is read-only only
+# when its first word is here AND every option it uses is one that cannot write, delete or run anything
+# (see is_read_only). Anything not listed asks first.
 READ_ONLY = {
-    "ls", "cat", "head", "tail", "less", "grep", "rg", "find", "pwd", "whoami", "id", "uname", "uptime",
-    "free", "df", "du", "ps", "top", "htop", "lsblk", "lscpu", "lspci", "lsusb", "ip", "ss", "nmcli",
-    "date", "which", "file", "stat", "wc", "sort", "uniq", "echo", "env", "printenv", "hostname",
+    "ls", "cat", "head", "tail", "grep", "rg", "find", "pwd", "whoami", "id", "uname", "uptime",
+    "free", "df", "du", "ps", "top", "lsblk", "lscpu", "lspci", "lsusb", "ip", "ss", "nmcli",
+    "date", "which", "file", "stat", "wc", "sort", "uniq", "echo", "printenv", "hostname",
     "journalctl", "systemctl", "dpkg", "apt-cache", "git", "python3", "node", "sensors", "nvidia-smi",
     "ollama", "tree", "diff", "md5sum", "sha256sum", "lsmod", "dmesg", "w", "last", "timedatectl",
     "orchard-doctor", "orchard-autopilot", "orchard-find", "apt",
 }
+# For these, the word after the command must be one of the listed read-only subcommands.
 SAFE_SUBCOMMANDS = {
-    "systemctl": {"status", "is-active", "is-enabled", "list-units", "list-unit-files", "--failed", "show",
-                  "list-timers"},
+    "systemctl": {"status", "is-active", "is-enabled", "is-failed", "list-units", "list-unit-files", "--failed",
+                  "show", "list-timers", "cat", "list-dependencies"},
     "git": {"status", "log", "diff", "show", "branch", "remote", "rev-parse", "ls-files", "blame"},
     "dpkg": {"-l", "-L", "-S", "--list", "-s", "--audit"},
     "apt-cache": {"policy", "show", "search", "depends", "rdepends"},
     "apt": {"list", "show", "search", "policy"},
     "ollama": {"list", "ps", "show", "--version"},
-    "ip": {"a", "addr", "r", "route", "link", "-br"},
-    "nmcli": {"general", "device", "connection", "-t", "radio"},
     "orchard-autopilot": {"check", "plan", "status"},
-    "orchard-doctor": {"--json", "--quiet"},
-    "orchard-find": {"--json", "--no-ai"},
+    "timedatectl": {"status", "show", "list-timezones", "timesync-status", "show-timesync"},
 }
+# Options that make an otherwise read-only command write files, delete, change the system or run programs.
+WRITE_OPTIONS = {
+    "find": ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"),
+    "sort": ("-o", "--output", "--compress-program"),
+    "tree": ("-o", "-R"),
+    "rg": ("--pre",),
+    "file": ("-C", "--compile"),
+    "dmesg": ("-c", "-C", "-D", "-E", "-n", "--clear", "--read-clear", "--console-off", "--console-on",
+              "--console-level"),
+    "journalctl": ("--rotate", "--vacuum-size", "--vacuum-files", "--vacuum-time", "--flush", "--sync",
+                   "--relinquish-var", "--smart-relinquish-var", "--setup-keys", "--update-catalog",
+                   "--cursor-file"),
+    "date": ("-s", "--set"),
+    "ss": ("-K", "--kill"),
+    "sensors": ("-s", "--set"),
+    "hostname": ("-F", "--file", "-b", "--boot"),
+    "git": ("--output", "--ext-diff", "--textconv"),
+}
+# Files that hold secrets. A command that names one always asks, and read_file refuses it.
+SECRET_FILES = re.compile(r"keys\.env|\.ssh/id_|\.gnupg|\.git-credentials|\.netrc|/etc/(shadow|gshadow)")
+# Environment variables that look like secrets are removed before the agent runs a command.
+SECRET_ENV = re.compile(r"(API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)$", re.I)
 SHELL_META = re.compile(r"[;&|`$<>]|\n")
 
 SYSTEM_PROMPT = """You are Orchard Agent, the AI assistant built into Orchard OS, a Linux desktop based on Ubuntu 24.04 (XFCE, apt, systemd, NetworkManager, Flatpak).
@@ -226,13 +259,103 @@ def read_log(limit=5000):
 
 
 # ------------------------------------------------------------------ config
+KEY_NAMES = set()   # every variable name that holds an API key, from PROVIDERS and keys.env
+
+
 def load_keys():
+    KEY_NAMES.update(p["key_env"] for p in PROVIDERS.values() if p.get("key_env"))
     if KEYS_FILE.exists():
         for line in KEYS_FILE.read_text().splitlines():
             line = line.strip()
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
+                KEY_NAMES.add(k.strip())
                 os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+def is_secret_env(name):
+    return name in KEY_NAMES or bool(SECRET_ENV.search(name))
+
+
+def command_env(extra=None):
+    """The environment for commands the agent runs: the user's, without API keys and other secrets."""
+    env = {k: v for k, v in os.environ.items() if not is_secret_env(k)}
+    env.update(extra or {})
+    return env
+
+
+def secret_values():
+    vals = {v for k, v in os.environ.items() if is_secret_env(k) and len(v) >= 8}
+    if KEYS_FILE.exists():
+        try:
+            for line in KEYS_FILE.read_text().splitlines():
+                if "=" in line and not line.strip().startswith("#"):
+                    v = line.split("=", 1)[1].strip().strip('"').strip("'")
+                    if len(v) >= 8:
+                        vals.add(v)
+        except OSError:
+            pass
+    return vals
+
+
+# ------------------------------------------------------------------ sandbox
+# Commands that run without the user's approval (read-only commands in 'auto' and 'plan', everything in
+# 'yolo') run inside bubblewrap. Read-only commands see the whole system read-only. In 'yolo' only the
+# project folder and /tmp are writable and there is no network. Key and login files are hidden.
+SANDBOX_HIDE = [".config/orchard", ".ssh", ".gnupg", ".netrc", ".git-credentials", ".aws", ".config/gh",
+                ".docker/config.json", ".local/share/keyrings", ".password-store"]
+SANDBOX_BLOCKED = re.compile(r"Read-only file system|EROFS|Could not resolve host|Temporary failure in name "
+                             r"resolution|Name or service not known|Network is unreachable|ENETUNREACH|"
+                             r"getaddrinfo|Failed to establish a new connection|nodename nor servname", re.I)
+_SANDBOX = {}
+
+
+def sandbox_available():
+    if "ok" not in _SANDBOX:
+        bw = shutil.which("bwrap")
+        ok = False
+        if bw and not os.environ.get("ORCHARD_AGENT_NO_SANDBOX"):
+            try:
+                ok = subprocess.run([bw, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net",
+                                     "true"], capture_output=True, timeout=15).returncode == 0
+            except (OSError, subprocess.TimeoutExpired):
+                ok = False
+        _SANDBOX["ok"] = ok
+    return _SANDBOX["ok"]
+
+
+def project_dir(cwd=None):
+    """The folder 'yolo' may change: the current folder, unless that is the home folder or above it."""
+    p = Path(cwd or os.getcwd()).resolve()
+    home = HOME.resolve()
+    if p == Path("/") or p == home or p in home.parents:
+        return None
+    return p
+
+
+def sandbox_argv(cmd, writable=(), network=True):
+    argv = ["bwrap", "--die-with-parent", "--new-session", "--ro-bind", "/", "/", "--dev", "/dev",
+            "--proc", "/proc"]
+    for d in writable:
+        argv += ["--bind", str(d), str(d)]
+    for rel in SANDBOX_HIDE:
+        f = HOME / rel
+        if f.is_dir():
+            argv += ["--tmpfs", str(f)]
+        elif f.exists():
+            argv += ["--ro-bind", "/dev/null", str(f)]
+    if not network:
+        argv.append("--unshare-net")
+    return argv + ["--chdir", os.getcwd(), "bash", "-lc", cmd]
+
+
+def redact(text):
+    """Hides API key values in anything the agent is about to send to the model."""
+    if not text:
+        return text
+    for v in sorted(secret_values(), key=len, reverse=True):
+        text = text.replace(v, "[hidden key]")
+    return text
 
 
 def load_config():
@@ -582,6 +705,14 @@ def banner(client, mode, cwd):
              c("2", "  /help for help, /plan to plan before changing anything"),
              c("2", f"  cwd: {cwd}"),
              c("2", f"  model: {client.provider} · {client.model}   mode: {mode}")]
+    if mode in ("auto", "yolo"):
+        if sandbox_available():
+            pd = project_dir(cwd) if mode == "yolo" else None
+            lines.append(c("2", "  sandbox: on" + (f", changes only in {pd} and /tmp" if mode == "yolo" and pd else
+                                                   ", yolo can change only /tmp here" if mode == "yolo" else "")))
+        else:
+            lines.append(c("33", "  sandbox: off (install bubblewrap); " +
+                           ("yolo asks before changes" if mode == "yolo" else "read-only commands run unsandboxed")))
     width = max(len(plain(l)) for l in lines) + 2
     print(c("38;5;208", "╭" + "─" * width + "╮"))
     for l in lines:
@@ -911,30 +1042,191 @@ def http_get(url, timeout=30):
         return raw.decode(charset, errors="replace"), r.headers.get_content_type()
 
 
-def run_shell(cmd, timeout=120, env=None):
+def run_shell(cmd, timeout=120, env=None, sandbox=None):
+    """sandbox: None (run normally), "read" (whole system read-only) or "project" (project folder and /tmp
+    writable, no network)."""
+    argv = ["bash", "-lc", cmd]
+    if sandbox == "read":
+        argv = sandbox_argv(cmd)
+    elif sandbox == "project":
+        proj = project_dir()
+        argv = sandbox_argv(cmd, writable=[d for d in (proj, Path("/tmp"), Path("/var/tmp")) if d], network=False)
     try:
-        p = subprocess.run(["bash", "-lc", cmd], capture_output=True, text=True, timeout=timeout,
-                           stdin=subprocess.DEVNULL, env={**os.environ, **(env or {})})
-        return {"exit_code": p.returncode, "stdout": p.stdout[-12000:], "stderr": p.stderr[-4000:]}
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
+                           stdin=subprocess.DEVNULL, env=command_env(env))
+        return {"exit_code": p.returncode, "stdout": redact(p.stdout[-12000:]), "stderr": redact(p.stderr[-4000:])}
     except subprocess.TimeoutExpired as e:
         return {"exit_code": None, "error": f"timed out after {timeout}s",
-                "stdout": (e.stdout or "")[-4000:] if isinstance(e.stdout, str) else ""}
+                "stdout": redact((e.stdout or "")[-4000:]) if isinstance(e.stdout, str) else ""}
+
+
+HARMLESS_REDIRECTS = re.compile(r"(?<!\S)(2>&1|2>\s*/dev/null|>\s*/dev/null|&>\s*/dev/null)(?!\S)")
+
+
+def split_pipeline(cmd):
+    """Splits a command on unquoted '|' and returns the parts, or None if it uses any other shell feature
+    (';', '&', '<', '>', '$', backticks, '(', ')', a newline or '||') outside single quotes."""
+    parts, cur, quote, i = [], [], None, 0
+    while i < len(cmd):
+        ch = cmd[i]
+        if quote == "'":
+            if ch == "'":
+                quote = None
+        elif ch == "\\" and quote != "'":
+            cur.append(cmd[i:i + 2])
+            i += 2
+            continue
+        elif quote == '"':
+            if ch in "$`":
+                return None
+            if ch == '"':
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "|":
+            if cmd[i + 1:i + 2] == "|":
+                return None
+            parts.append("".join(cur))
+            cur = []
+            i += 1
+            continue
+        elif ch in ";&<>$`()\n\r":
+            return None
+        cur.append(ch)
+        i += 1
+    if quote:
+        return None
+    parts.append("".join(cur))
+    return parts
+
+
+def _uses_option(words, options):
+    for w in words:
+        for o in options:
+            if w == o or (o.startswith("--") and w.startswith(o + "=")):
+                return True
+            # short options can be glued to their value or combined: -ofile, -Ro
+            if len(o) == 2 and not o.startswith("--") and w.startswith("-") and not w.startswith("--") \
+                    and o[1] in w[1:] and w[1:].isalpha():
+                return True
+            if len(o) == 2 and w.startswith(o) and len(w) > 2 and not w.startswith("--"):
+                return True
+    return False
+
+
+def _simple_read_only(words):
+    if not words:
+        return False
+    cmd, args = words[0], words[1:]
+    if cmd == "git":
+        while args and args[0] in ("--no-pager", "-P", "--no-optional-locks"):
+            args = args[1:]
+    if cmd not in READ_ONLY:
+        return False
+    if any(SECRET_FILES.search(w) for w in words):
+        return False
+    if cmd in ("python3", "node"):
+        return len(args) == 1 and args[0] in ("--version", "-V")
+    if cmd in WRITE_OPTIONS and _uses_option(args, WRITE_OPTIONS[cmd]):
+        return False
+    if cmd in SAFE_SUBCOMMANDS and args and args[0] not in SAFE_SUBCOMMANDS[cmd]:
+        return False
+    positional = [a for a in args if not a.startswith("-")]
+    if cmd == "git" and args:
+        sub, rest = args[0], args[1:]
+        if sub == "branch":
+            write = ("-d", "-D", "-m", "-M", "-c", "-C", "-f", "-u", "--delete", "--move", "--copy", "--force",
+                     "--set-upstream-to", "--unset-upstream", "--edit-description", "--track", "--no-track",
+                     "--create-reflog")
+            if _uses_option(rest, write):
+                return False
+            listing = any(a in ("-l", "--list") for a in rest)
+            takes_value = ("--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--sort",
+                           "--format")
+            names = [a for i, a in enumerate(rest)
+                     if not a.startswith("-") and not (i and rest[i - 1] in takes_value)]
+            return listing or not names        # 'git branch NAME' makes a branch
+        if sub == "remote":
+            return not rest or rest in (["-v"], ["--verbose"]) or rest[0] in ("show", "get-url")
+        return True
+    if cmd in ("dpkg", "apt-cache", "apt"):
+        opts = SAFE_SUBCOMMANDS[cmd] if cmd == "dpkg" else set()
+        return all(not a.startswith("-") or a in opts or a in ("--installed", "--upgradable", "--all-versions",
+                                                                 "-a", "--names-only", "--full", "-n")
+                   for a in args[1:])
+    if cmd == "uniq":
+        return len(positional) <= 1          # a second name is a file uniq writes to
+    if cmd == "hostname":
+        return not positional                # a name sets the hostname
+    if cmd == "top":
+        return "-b" in args                  # without -b it takes over the terminal
+    if cmd == "ip":
+        opts = [a for a in args if a.startswith("-")]
+        if any(o in ("-b", "-batch", "-force", "-n", "-netns") for o in opts):
+            return False
+        if not positional:
+            return True
+        objects = {"a", "addr", "address", "r", "route", "l", "link", "n", "neigh", "neighbour", "rule",
+                   "maddr"}
+        if positional[0] not in objects:
+            return False
+        return len(positional) == 1 or positional[1] in ("show", "list", "ls", "lst", "get")
+    if cmd == "nmcli":
+        if any(a in ("--ask", "-a") for a in args):
+            return False
+        rest = [a for i, a in enumerate(args)
+                if not a.startswith("-") and not (i and args[i - 1] in ("-f", "--fields", "-m", "--mode",
+                                                                         "-c", "--colors", "-e", "--escape",
+                                                                         "-w", "--wait"))]
+        if not rest:
+            return True
+        obj, more = rest[0], rest[1:]
+        if obj in ("g", "gen", "general"):
+            return more in ([], ["status"], ["permissions"], ["hostname"])
+        if obj in ("d", "dev", "device"):
+            return not more or more[0] in ("status", "show") or more[:2] == ["wifi", "list"]
+        if obj in ("c", "con", "connection"):
+            return not more or more[0] == "show"
+        if obj in ("r", "radio"):
+            return len(more) <= 1            # 'nmcli radio wifi off' changes it
+        if obj in ("n", "networking"):
+            return more in ([], ["connectivity"])
+        return False
+    if cmd == "nvidia-smi":
+        flags = {"-q", "-L", "-x", "--query", "--list-gpus", "--xml-format", "-h", "--help"}
+        takes_value = {"-i", "--id", "-d", "--display", "-l", "--loop", "-lms", "--loop-ms", "--format"}
+        i = 0
+        while i < len(args):
+            a = args[i]
+            if a in flags or a.startswith(("--query-", "--format=", "--id=", "--display=", "--loop=")):
+                i += 1
+            elif a in takes_value:
+                i += 2
+            else:
+                return False
+        return True
+    if cmd == "orchard-doctor":
+        return all(a in ("--json", "--quiet") for a in args)        # --fix and --explain change things
+    if cmd == "orchard-autopilot":
+        return all(a in ("--json", "--offline") for a in args[1:])
+    return True
 
 
 def is_read_only(cmd):
-    if re.search(r"[>;&|`$]|\bsudo\b|\btee\b|\b-exec\b|\b-delete\b",
-                 cmd.replace("2>&1", "").replace("| head", "").replace("| tail", "").replace("| grep", "")):
+    """True only if the command can't change anything: every part of a pipeline is a read-only command
+    used only with read-only options, and no other shell feature is used."""
+    if re.search(r"\bsudo\b|\btee\b", cmd):
         return False
-    try:
-        words = shlex.split(cmd)
-    except ValueError:
+    parts = split_pipeline(HARMLESS_REDIRECTS.sub(" ", cmd))
+    if not parts:
         return False
-    if not words or words[0] not in READ_ONLY:
-        return False
-    if words[0] in ("python3", "node"):
-        return len(words) == 2 and words[1] in ("--version", "-V")
-    if words[0] in SAFE_SUBCOMMANDS:
-        return len(words) == 1 or words[1] in SAFE_SUBCOMMANDS[words[0]]
+    for part in parts:
+        try:
+            words = shlex.split(part)
+        except ValueError:
+            return False
+        if not _simple_read_only(words):
+            return False
     return True
 
 
@@ -969,9 +1261,15 @@ class Tools:
             return "block", "blocked by your settings (see /permissions)"
         if any(re.search(p, cmd) for p in ALWAYS_ASK):
             return "ask", "on the always-ask list"
+        if SECRET_FILES.search(cmd):
+            return ("block", "plan mode") if self.mode == "plan" else ("ask", "it touches a file with your keys or passwords")
         if self.mode == "plan":
             return ("run", "") if is_read_only(cmd) else ("block", "plan mode")
         if self.mode == "yolo":
+            if re.search(r"\bsudo\b|\bpkexec\b", cmd):
+                return "ask", "it uses sudo (yolo only runs commands in the sandbox)"
+            if not is_read_only(cmd) and not sandbox_available():
+                return "ask", "the sandbox (bubblewrap) is not available, so yolo asks before changes"
             return "run", ""
         if self.mode == "auto" and is_read_only(cmd):
             return "run", ""
@@ -1004,6 +1302,12 @@ class Tools:
 
     # -- commands
     def t_run_command(self, command, timeout=120):
+        if isinstance(command, (list, tuple)):
+            # Small models sometimes send ["uname", "-s"] instead of "uname -s".
+            parts = [str(c) for c in command]
+            command = parts[0] if len(parts) == 1 else shlex.join(parts)
+        if not isinstance(command, str) or not command.strip():
+            return {"error": "run_command needs the command as one string, for example \"uname -s\"."}
         decision, why = self.needs_approval_cmd(command)
         if decision == "block":
             log_event("denied", tool="run_command", command=command, why=why)
@@ -1027,8 +1331,25 @@ class Tools:
             elif os.environ.get("DISPLAY") and ASKPASS.exists():
                 env["SUDO_ASKPASS"] = str(ASKPASS)
                 command = re.sub(r"\bsudo\b(?!\s+-A)", "sudo -A", command)
-        log_event("run_command", command=command, approved="user" if asked else "auto")
-        res = run_shell(command, timeout=int(timeout or 120), env=env)
+        sandbox = None
+        if not asked and sandbox_available() and not any(rule_matches(command, r) for r in self.allow):
+            sandbox = "read" if is_read_only(command) else ("project" if self.mode == "yolo" else None)
+        log_event("run_command", command=command, approved="user" if asked else "auto", sandbox=sandbox)
+        res = run_shell(command, timeout=int(timeout or 120), env=env, sandbox=sandbox)
+        if sandbox and res.get("exit_code") not in (0, None) and \
+                SANDBOX_BLOCKED.search((res.get("stderr") or "") + (res.get("stdout") or "")):
+            where = project_dir() if sandbox == "project" else None
+            why = ("the sandbox stopped it: it tried to change files outside "
+                   + (f"{where} and /tmp" if where else "/tmp") + " or to use the network") if sandbox == "project" \
+                else "the sandbox stopped it: it tried to change something, so it was not read-only after all"
+            answer, feedback = self._ask("Run command outside the sandbox", command, why, None)
+            if answer == "no":
+                log_event("denied", tool="run_command", command=command, why="outside sandbox")
+                res["note"] = "The sandbox blocked this and the user did not allow running it outside. " + \
+                    (f"They said: {feedback}" if feedback else "Do not retry it unchanged.")
+                return res
+            log_event("run_command", command=command, approved="user", sandbox=None)
+            res = run_shell(command, timeout=int(timeout or 120), env=env)
         log_event("result", tool="run_command", command=command[:300], exit_code=res.get("exit_code"))
         self.last_failed = res.get("exit_code") != 0
         if not self.last_failed and not is_read_only(command):
@@ -1054,16 +1375,27 @@ class Tools:
     def _approve_write(self, title, path, preview):
         if self.mode == "plan":
             return "block", None
-        if self.mode == "yolo" or self.allow_edits:
+        why = ""
+        if self.mode == "yolo":
+            proj = project_dir()
+            target = Path(path).expanduser().resolve()
+            inside = [d for d in (proj, Path("/tmp").resolve(), Path("/var/tmp").resolve()) if d]
+            if any(target == d or d in target.parents for d in inside):
+                return "yes", None
+            why = "outside the project folder" + (f" {proj}" if proj else " (yolo started in the home folder)")
+        elif self.allow_edits:
             return "yes", None
-        answer, feedback = self._ask(title, f"{path}\n{preview}", "", "edits")
+        answer, feedback = self._ask(title, f"{path}\n{preview}", why, None if why else "edits")
         if answer == "always":
             self.allow_edits = True
         return answer, feedback
 
     def t_read_file(self, path, offset=1, limit=400):
         p = Path(path).expanduser()
-        lines = p.read_text(errors="replace").splitlines()
+        if SECRET_FILES.search(str(p.resolve())) or p.resolve() == KEYS_FILE.resolve():
+            log_event("denied", tool="read_file", path=str(p), why="secret file")
+            return {"error": "This file holds keys or passwords, so Orchard Agent does not read it."}
+        lines = redact(p.read_text(errors="replace")).splitlines()
         offset = max(1, int(offset or 1))
         chunk = lines[offset - 1: offset - 1 + int(limit or 400)]
         log_event("read_file", path=str(p))
