@@ -32,7 +32,6 @@ Packages:
 """
 import argparse
 import fnmatch
-import gzip
 import hashlib
 import os
 import re

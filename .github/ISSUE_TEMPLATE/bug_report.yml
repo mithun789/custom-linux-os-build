@@ -1,0 +1,63 @@
+name: Something doesn't work
+description: Report a bug in Orchard OS or one of its tools
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen again
+      placeholder: |
+        1. Open ...
+        2. Click ...
+  - type: input
+    id: version
+    attributes:
+      label: Orchard OS version
+      description: The output of `grep VERSION= /etc/os-release`, or the ISO name.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it run?
+      options:
+        - PC (real hardware)
+        - Laptop (real hardware)
+        - Virtual machine
+        - NVIDIA Jetson
+        - Live USB, not installed
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      options:
+        - Installer
+        - Desktop (Dock, menu bar, Launchpad, Spotlight, Control Centre)
+        - Orchard Agent or other AI tools
+        - Updates (Autopilot) or restore points
+        - Orchard Doctor or Guard
+        - Drivers or hardware
+        - Something else
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Orchard Doctor report
+      description: Run `orchard-doctor` and paste what it prints. Remove anything private first.
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (optional)
+      description: |
+        For Orchard Agent: the last lines of `~/.local/share/orchard/agent/agent.log`.
+        For updates: `tail -n 30 /var/log/orchard/autopilot.jsonl`. Remove keys, passwords and personal paths.
+      render: text
