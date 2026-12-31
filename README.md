@@ -77,6 +77,12 @@ Screenshots come from the automated QEMU test run.
 ## Install
 
 1. Download the newest `orchard-os-<version>-amd64.iso` from [Releases](https://github.com/mithun789/custom-linux-os-build/releases), or build it (below).
+   The ISO is bigger than GitHub's 2 GiB file limit, so a release has it in parts (`.iso.part00`, `.iso.part01`). Download all the parts and the `.sha256` file into one folder and join them into the ISO's own name, then check it:
+   ```bash
+   cat orchard-os-<version>-amd64.iso.part* > orchard-os-<version>-amd64.iso    # Linux and macOS
+   sha256sum -c orchard-os-<version>-amd64.iso.sha256                            # macOS: shasum -a 256 -c
+   ```
+   On Windows, in Command Prompt: `copy /b orchard-os-<version>-amd64.iso.part00 + orchard-os-<version>-amd64.iso.part01 orchard-os-<version>-amd64.iso`, then `certutil -hashfile orchard-os-<version>-amd64.iso SHA256` and compare the number with the `.sha256` file. Each release's notes show the exact commands.
 2. Write it to a USB stick (4 GB or larger) with balenaEtcher, Rufus (DD mode), or:
    ```bash
    sudo dd if=orchard-os-<version>-amd64.iso of=/dev/sdX bs=4M status=progress conv=fsync
@@ -94,6 +100,8 @@ Screenshots come from the automated QEMU test run.
 Secure Boot can stay on. In the firmware's boot menu the installed system is listed as "ubuntu", because Ubuntu's signed GRUB looks for its files in that folder (Linux Mint does the same); the boot menu itself says Orchard OS. If you install the NVIDIA driver with Secure Boot on and a blue "Perform MOK management" screen appears at the next restart, choose *Enroll MOK* and type the password you set.
 
 Passwords need at least 8 characters.
+
+**Dual boot.** Next to Windows, nothing special is needed: the boot menu lists both. Next to another Ubuntu-based system (Ubuntu, Linux Mint, Zorin, Pop!_OS), both systems use the same `EFI/ubuntu` boot folder, so whichever one was installed or updated last owns the boot menu. Its menu usually still lists the other system (os-prober); if one goes missing, run `sudo update-grub` in the system whose menu you see. To keep them fully apart, put each on its own disk.
 
 Already on Orchard OS 1.2? Switch its tools to the Orchard packages once, so they get updates:
 

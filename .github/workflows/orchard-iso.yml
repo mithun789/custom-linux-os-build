@@ -6,6 +6,10 @@ on:
     paths-ignore: ["**.md", "docs/**"]
   pull_request:
     paths: ["orchard-os/**", ".github/workflows/orchard-iso.yml"]
+  # Weekly build and test of main (Monday 03:00 UTC), so a change in Ubuntu's archive that breaks the
+  # build shows up within a week, not at the next pull request. It publishes nothing.
+  schedule:
+    - cron: "0 3 * * 1"
   workflow_dispatch:
     inputs:
       run_tests:
@@ -215,7 +219,20 @@ jobs:
           name: orchard-os-iso
           path: out
 
+      - name: Split ISO for release (GitHub limit is 2 GiB per file)
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        run: |
+          cd out
+          iso=$(ls *.iso)
+          if [ "$(stat -c %s "$iso")" -gt 2147483648 ]; then
+            split -b 1900M -d "$iso" "$iso.part"
+            sha256sum "$iso".part[0-9]* > "${iso%.iso}-parts.sha256"
+            rm "$iso"
+          fi
+          ls -la
+
       - name: Release notes
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         run: |
           # orchard-os/release-notes/<tag>.md, when there is one, then how to install.
           tag="${{ inputs.release_tag || github.ref_name }}"
@@ -225,25 +242,47 @@ jobs:
             cat "orchard-os/release-notes/$tag.md" >> "$notes"
             printf '\n## Install\n\n' >> "$notes"
           fi
+          sum=$(ls out/*.iso.sha256 | head -1); sum=${sum##*/}
+          iso=${sum%.sha256}
           cat >> "$notes" <<EOF
           Orchard OS $tag. Boots on BIOS and UEFI, with Secure Boot on or off. Write it to a USB stick with
           balenaEtcher, Rufus (DD mode) or \`dd\`, then pick "Install Orchard OS" on the desktop.
-
-          If the ISO is split into \`.part00\`, \`.part01\` files, join them first:
-          \`cat orchard-os-*.iso.part* > orchard-os.iso\` and check it with the \`.sha256\` file.
           EOF
-          cat "$notes"
+          parts=$(cd out && ls "$iso".part[0-9]* 2>/dev/null | sort)
+          psum=${iso%.iso}-parts.sha256
+          if [ -n "$parts" ]; then
+            first=$(echo "$parts" | head -1)
+            plus=$(echo "$parts" | paste -sd+ | sed 's/+/ + /g')
+            spaced=$(echo "$parts" | paste -sd' ')
+            cat >> "$notes" <<EOF
 
-      - name: Split ISO for release (GitHub limit is 2 GiB per file)
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
-        run: |
-          cd out
-          iso=$(ls *.iso)
-          if [ "$(stat -c %s "$iso")" -gt 2147483648 ]; then
-            split -b 1900M -d "$iso" "$iso.part"
-            rm "$iso"
+          ### The ISO comes in $(echo "$parts" | wc -l) parts
+
+          GitHub allows at most 2 GiB per file, so download every \`$iso.part\` file and \`$sum\` into one
+          folder, join the parts into \`$iso\`, and check it before you write it to the USB stick.
+
+          **Linux or macOS** (Terminal, in the download folder):
+
+          \`\`\`
+          cat $spaced > $iso
+          sha256sum -c $sum
+          \`\`\`
+
+          On macOS use \`shasum -a 256 -c $sum\` for the second line. It should print \`$iso: OK\`.
+
+          **Windows** (Command Prompt, not PowerShell, in the download folder):
+
+          \`\`\`
+          copy /b $plus $iso
+          certutil -hashfile $iso SHA256
+          \`\`\`
+
+          The long number \`certutil\` prints must match the one in \`$sum\` (open it with Notepad).
+          If it doesn't, \`$psum\` lists each part's checksum, so you can find the part to
+          download again (\`sha256sum -c $psum\`, or \`certutil -hashfile $first SHA256\` for one part).
+          EOF
           fi
-          ls -la
+          cat "$notes"
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
