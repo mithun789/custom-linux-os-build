@@ -62,6 +62,7 @@ Screenshots come from the automated QEMU test run.
 **Languages and accessibility**
 - Type in **Sinhala** (Wijesekara and Singlish) and **Tamil** (Sri Lankan Renganathan and Tamil 99) in every app: `Super+I` switches, or the Typing tile in Control Centre. Sinhala and Tamil fonts and locales are included
 - Screen reader (Orca) and on-screen keyboard (Onboard), each one click in Control Centre, plus Larger text and Reduce transparency
+- Welcome and Control Centre can be translated (gettext). Sinhala and Tamil drafts are in [orchard-os/po](orchard-os/po/README.md), waiting for a speaker to check them; until then those windows stay English
 
 **Apps and system**
 - Visual Studio Code (from Microsoft's repository), LibreOffice Writer, Calc and Impress

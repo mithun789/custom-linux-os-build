@@ -17,6 +17,7 @@ one click from the menu bar (or Super+S), without opening System Settings.
 The command line works without a display for the settings that do not
 need one, so the panel and the tests share the same code.
 """
+import gettext
 import json
 import os
 import re
@@ -24,6 +25,15 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+# Translations: /usr/share/locale/<language>/LC_MESSAGES/orchard.mo. Labels below are marked with N_()
+# and translated where the window shows them, so `orchard-control status` stays in English for scripts.
+_ = gettext.translation("orchard", localedir=os.environ.get("ORCHARD_LOCALEDIR", "/usr/share/locale"),
+                        fallback=True).gettext
+
+
+def N_(text):
+    return text
 
 STATE = Path.home() / ".config" / "orchard"
 NIGHT = STATE / "night-light"
@@ -191,7 +201,7 @@ def keyboard_set(on):
 
 # ---- Settings with more than two values: get() -> str|None, set(value), next() ----
 
-POWER_LABELS = {"power-saver": "Power saver", "balanced": "Balanced", "performance": "Performance"}
+POWER_LABELS = {"power-saver": N_("Power saver"), "balanced": N_("Balanced"), "performance": N_("Performance")}
 
 
 def power_profiles():
@@ -211,9 +221,9 @@ def power_set(value):
     return sh(["powerprofilesctl", "set", value])[0] == 0
 
 
-TYPING_LABELS = {"xkb:us::eng": "English", "m17n:si:wijesekera": "Sinhala (Wijesekara)",
-                 "m17n:si:singlish": "Sinhala (Singlish)", "m17n:ta:lk-renganathan": "Tamil (Sri Lanka)",
-                 "m17n:ta:tamil99": "Tamil 99"}
+TYPING_LABELS = {"xkb:us::eng": N_("English"), "m17n:si:wijesekera": N_("Sinhala (Wijesekara)"),
+                 "m17n:si:singlish": N_("Sinhala (Singlish)"), "m17n:ta:lk-renganathan": N_("Tamil (Sri Lanka)"),
+                 "m17n:ta:tamil99": N_("Tamil 99")}
 
 
 def typing_engines():
@@ -241,9 +251,9 @@ def _next(values, current):
 
 CHOICES = {
     # key: (label, icon, get, set, values, label_of)
-    "power": ("Power mode", "power-profile-balanced-symbolic", power_get, power_set, power_profiles,
+    "power": (N_("Power mode"), "power-profile-balanced-symbolic", power_get, power_set, power_profiles,
               lambda v: POWER_LABELS.get(v, v)),
-    "typing": ("Typing", "input-keyboard-symbolic", typing_get, typing_set, typing_engines,
+    "typing": (N_("Typing"), "input-keyboard-symbolic", typing_get, typing_set, typing_engines,
                lambda v: TYPING_LABELS.get(v, v.split(":")[-1])),
 }
 
@@ -269,17 +279,17 @@ def security_set(on):
 
 SETTINGS = {
     # key: (label, icon, get, set)
-    "wifi": ("Wi-Fi", "network-wireless-symbolic", wifi_get, wifi_set),
-    "bluetooth": ("Bluetooth", "bluetooth-active-symbolic", bluetooth_get, bluetooth_set),
-    "dark": ("Dark mode", "weather-clear-night-symbolic", dark_get, dark_set),
-    "dnd": ("Do not disturb", "notifications-disabled-symbolic", dnd_get, dnd_set),
-    "nightlight": ("Night light", "night-light-symbolic", nightlight_get, nightlight_set),
-    "transparency": ("Reduce transparency", "view-reveal-symbolic", transparency_get, transparency_set),
-    "largetext": ("Larger text", "format-text-larger-symbolic", largetext_get, largetext_set),
-    "screenreader": ("Screen reader", "preferences-desktop-accessibility-symbolic", screenreader_get,
+    "wifi": (N_("Wi-Fi"), "network-wireless-symbolic", wifi_get, wifi_set),
+    "bluetooth": (N_("Bluetooth"), "bluetooth-active-symbolic", bluetooth_get, bluetooth_set),
+    "dark": (N_("Dark mode"), "weather-clear-night-symbolic", dark_get, dark_set),
+    "dnd": (N_("Do not disturb"), "notifications-disabled-symbolic", dnd_get, dnd_set),
+    "nightlight": (N_("Night light"), "night-light-symbolic", nightlight_get, nightlight_set),
+    "transparency": (N_("Reduce transparency"), "view-reveal-symbolic", transparency_get, transparency_set),
+    "largetext": (N_("Larger text"), "format-text-larger-symbolic", largetext_get, largetext_set),
+    "screenreader": (N_("Screen reader"), "preferences-desktop-accessibility-symbolic", screenreader_get,
                      screenreader_set),
-    "keyboard": ("On-screen keyboard", "input-keyboard-symbolic", keyboard_get, keyboard_set),
-    "security": ("Security fixes", "security-high-symbolic", security_get, security_set),
+    "keyboard": (N_("On-screen keyboard"), "input-keyboard-symbolic", keyboard_get, keyboard_set),
+    "security": (N_("Security fixes"), "security-high-symbolic", security_get, security_set),
 }
 
 
@@ -357,7 +367,7 @@ def gui():
 
     class Panel(Gtk.Window):
         def __init__(self):
-            super().__init__(type=Gtk.WindowType.TOPLEVEL, title="Control Centre")
+            super().__init__(type=Gtk.WindowType.TOPLEVEL, title=_("Control Centre"))
             self.set_wmclass("orchard-control", "Orchard Control")
             self.set_decorated(False)
             self.set_skip_taskbar_hint(True)
@@ -383,12 +393,12 @@ def gui():
             cols = 3 if len(keys) > 8 else 2   # stays short enough for a 768-pixel screen
             for i, key in enumerate(keys):
                 label, icon = (SETTINGS.get(key) or CHOICES[key])[:2]
-                tile = self._tile(key, label, icon)
+                tile = self._tile(key, _(label), icon)
                 grid.attach(tile, i % cols, i // cols, 1, 1)
             self.refresh()
 
-            for name, icon, get, setter in (("Sound", "audio-volume-high-symbolic", volume_get, volume_set),
-                                            ("Display", "display-brightness-symbolic", brightness_get, brightness_set)):
+            for name, icon, get, setter in ((_("Sound"), "audio-volume-high-symbolic", volume_get, volume_set),
+                                            (_("Display"), "display-brightness-symbolic", brightness_get, brightness_set)):
                 value = get()
                 if value is None:
                     continue
@@ -402,18 +412,18 @@ def gui():
                 scale.set_draw_value(False)
                 scale.set_value(min(100, value))
                 scale.connect("value-changed", lambda s, f=setter: f(s.get_value()))
-                scale.get_accessible().set_name(f"{name} level")
+                scale.get_accessible().set_name(_("{} level").format(name))
                 row.pack_start(scale, True, True, 0)
                 card.pack_start(title, False, False, 0)
                 card.pack_start(row, False, False, 0)
                 box.pack_start(card, False, False, 0)
 
             actions = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
-            for icon, tip, cmd in (("applets-screenshooter-symbolic", "Screenshot", ["xfce4-screenshooter"]),
-                                   ("preferences-system-symbolic", "All settings", ["xfce4-settings-manager"]),
-                                   ("input-keyboard-symbolic", "Keyboard shortcuts", ["orchard-shortcuts"]),
-                                   ("system-lock-screen-symbolic", "Lock screen", ["xflock4"]),
-                                   ("system-shutdown-symbolic", "Power off, restart or log out", ["xfce4-session-logout"])):
+            for icon, tip, cmd in (("applets-screenshooter-symbolic", _("Screenshot"), ["xfce4-screenshooter"]),
+                                   ("preferences-system-symbolic", _("All settings"), ["xfce4-settings-manager"]),
+                                   ("input-keyboard-symbolic", _("Keyboard shortcuts"), ["orchard-shortcuts"]),
+                                   ("system-lock-screen-symbolic", _("Lock screen"), ["xflock4"]),
+                                   ("system-shutdown-symbolic", _("Power off, restart or log out"), ["xfce4-session-logout"])):
                 b = Gtk.Button.new_from_icon_name(icon, Gtk.IconSize.BUTTON)
                 b.set_tooltip_text(tip)
                 b.get_accessible().set_name(tip)
@@ -449,11 +459,11 @@ def gui():
                 ctx = b.get_style_context()
                 ctx.remove_class("off-na")
                 if value is None:
-                    sub.set_text("Not available")
+                    sub.set_text(_("Not available"))
                     ctx.add_class("off-na")
                     b.set_sensitive(False)
                 else:
-                    sub.set_text(CHOICES[key][5](value))
+                    sub.set_text(_(CHOICES[key][5](value)))
                     ctx.remove_class("on")
                     if value not in ("balanced", "xkb:us::eng"):   # highlighted when not the usual
                         ctx.add_class("on")
@@ -464,11 +474,11 @@ def gui():
                 ctx.remove_class("on")
                 ctx.remove_class("off-na")
                 if value is None:
-                    sub.set_text("Not available")
+                    sub.set_text(_("Not available"))
                     ctx.add_class("off-na")
                     b.set_sensitive(False)
                 else:
-                    sub.set_text("On" if value else "Off")
+                    sub.set_text(_("On") if value else _("Off"))
                     if value:
                         ctx.add_class("on")
                 b.get_accessible().set_name(f"{label}: {sub.get_text()}")

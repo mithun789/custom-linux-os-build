@@ -46,6 +46,7 @@ ROOT = HERE.parent                      # orchard-os/
 OVERLAY = ROOT / "overlay"
 BRANDING = ROOT / "branding"
 SCRIPTS = HERE / "scripts"              # maintainer scripts, one folder per package
+PO = ROOT / "po"                        # translations of Orchard's windows
 
 MAINTAINER = "Orchard OS <orchard-os@users.noreply.github.com>"
 HOMEPAGE = "https://github.com/mithun789/custom-linux-os-build"
@@ -261,6 +262,16 @@ def copy_file(src, dst, rel):
 
 def run(cmd, **kw):
     subprocess.run(cmd, check=True, **kw)
+
+
+# ------------------------------------------------------------ translations
+def make_translations(root):
+    """po/LANG.po -> usr/share/locale/LANG/LC_MESSAGES/orchard.mo. Only reviewed entries (not marked
+    fuzzy) are used, so a draft translation shows English until someone has checked it."""
+    sys.path.insert(0, str(HERE))
+    import po
+    for f in sorted(PO.glob("*.po")):
+        po.write_mo(po.parse(f), root / "usr/share/locale" / f.stem / "LC_MESSAGES" / "orchard.mo")
 
 
 # ---------------------------------------------------------------- artwork
@@ -552,6 +563,7 @@ def main(argv=None):
             if target in DIVERTS.get(pkg, []):
                 target = f"{REPLACED}/{target}"
             copy_file(OVERLAY / rel, roots[pkg] / target, target)
+        make_translations(roots["orchard-desktop"])
         if not args.no_artwork:
             make_artwork(roots["orchard-branding"])
             make_installer_artwork(roots["orchard-live"], roots["orchard-branding"])
