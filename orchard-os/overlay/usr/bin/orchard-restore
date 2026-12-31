@@ -1,35 +1,136 @@
 #!/usr/bin/env bash
 # Orchard restore points (Timeshift snapshots of the system, not your files).
 #
-#   orchard-restore create ["comment"]   make a restore point now
+#   orchard-restore create ["comment"]   make a restore point now, then remove the oldest Orchard ones
 #   orchard-restore list                 show restore points
 #   orchard-restore restore              open the restore tool (pick a point, then reboot)
+#   orchard-restore prune                keep only the newest Orchard restore points (KEEP in restore.conf)
 #   orchard-restore auto-apt             called before package changes (once a day at most)
+#
+# Settings: /etc/orchard/restore.conf, KEEP=5 (how many Orchard restore points to keep).
+# Restore points you make yourself in Timeshift are never removed.
+# On a btrfs system (the installer's @ and @home layout) restore points are instant btrfs snapshots.
 set -u
-[[ $EUID -eq 0 ]] || exec sudo "$0" "$@"
+[[ $EUID -eq 0 || -n ${ORCHARD_RESTORE_TEST:-} ]] || exec sudo "$0" "$@"
 
-live() { grep -q 'boot=casper' /proc/cmdline; }
-root_dev() { findmnt -no SOURCE /; }
+STATE=${ORCHARD_RESTORE_STATE:-/var/lib/orchard}
+CONF=${ORCHARD_RESTORE_CONF:-/etc/orchard/restore.conf}
+LEDGER=$STATE/restore-points      # one line per Orchard restore point: NAME<TAB>COMMENT
+PENDING=${ORCHARD_AUTOPILOT_STATE:-$STATE/autopilot}/pending-check.json
+KEEP=""
+[[ -r $CONF ]] && KEEP=$(sed -n 's/^[[:space:]]*KEEP[[:space:]]*=[[:space:]]*"\{0,1\}\([0-9]\{1,\}\)"\{0,1\}.*/\1/p' "$CONF" | tail -n1)
+KEEP=${ORCHARD_RESTORE_KEEP:-${KEEP:-5}}
+[[ $KEEP =~ ^[0-9]+$ ]] && (( KEEP >= 1 )) || KEEP=5
+
+live() { [[ -z ${ORCHARD_RESTORE_TEST:-} ]] && grep -q 'boot=casper' /proc/cmdline; }
+# findmnt shows a btrfs root as /dev/sda2[/@]; Timeshift wants the device alone.
+root_dev() { findmnt -no SOURCE / | sed 's/\[.*\]$//'; }
+mode_flag() {
+    case "${ORCHARD_RESTORE_MODE:-}" in
+        btrfs) echo --btrfs; return ;;
+        rsync) echo --rsync; return ;;
+    esac
+    if [[ $(findmnt -no FSTYPE /) == btrfs ]] && findmnt -no OPTIONS / | grep -qE '(^|,)subvol=/?@(,|$)'; then
+        echo --btrfs
+    else
+        echo --rsync
+    fi
+}
+ts() { timeshift "$@" "$(mode_flag)" --snapshot-device "$(root_dev)"; }
+
+# Prints NAME<TAB>TAGS<TAB>COMMENT for each restore point, oldest first.
+snapshots() {
+    ts --list 2>/dev/null | sed -nE 's/^[[:space:]]*[0-9]+[[:space:]]+>?[[:space:]]*([0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2})[[:space:]]+([A-Z]*)[[:space:]]*(.*)$/\1\t\2\t\3/p' | sort
+}
+
+# Orchard's own comments, so restore points made before the ledger existed are cleaned up too.
+orchard_comment() {
+    case "$1" in
+        "Restore point"|"Before package changes"|"Before security fixes "*|"Before Autopilot update "*) return 0 ;;
+    esac
+    return 1
+}
 
 create() {
     live && { echo "Restore points are not available in the live session."; return 0; }
     command -v timeshift >/dev/null || { echo "timeshift is not installed"; return 1; }
-    timeshift --create --rsync --comments "${1:-Restore point}" --tags O --snapshot-device "$(root_dev)" --yes
+    local comment=${1:-Restore point} before after name rc
+    before=$(snapshots | cut -f1)
+    ts --create --comments "$comment" --tags O --yes
+    rc=$?
+    after=$(snapshots | cut -f1)
+    mkdir -p "$STATE"
+    for name in $after; do
+        grep -qxF "$name" <<<"$before" || printf '%s\t%s\n' "$name" "$comment" >>"$LEDGER"
+    done
+    [[ -f $LEDGER ]] && chmod 644 "$LEDGER"
+    return $rc
+}
+
+# Removes the oldest Orchard restore points so that only KEEP are left. Points that you made
+# yourself, scheduled Timeshift points and the point a pending update check may roll back to stay.
+prune() {
+    command -v timeshift >/dev/null || return 0
+    local keep_pending="" list name tags comment n drop left
+    local -a orchard=()
+    [[ -r $PENDING ]] && keep_pending=$(sed -n 's/.*"snapshot": *"\([^"]*\)".*/\1/p' "$PENDING")
+    list=$(snapshots)
+    while IFS=$'\t' read -r name tags comment; do
+        [[ -n $name && $tags == O ]] || continue
+        if { [[ -f $LEDGER ]] && cut -f1 "$LEDGER" | grep -qxF "$name"; } || orchard_comment "$comment"; then
+            orchard+=("$name")
+        fi
+    done <<<"$list"
+    n=${#orchard[@]}
+    if (( n > KEEP )); then
+        drop=$(( n - KEEP ))
+        for name in "${orchard[@]:0:drop}"; do
+            if [[ $name == "$keep_pending" ]]; then
+                echo "orchard-restore: keeping $name (an update check may still need it)"
+                continue
+            fi
+            echo "orchard-restore: removing old restore point $name"
+            ts --delete --snapshot "$name" --yes >/dev/null 2>&1 || echo "orchard-restore: could not remove $name"
+        done
+    else
+        echo "orchard-restore: $n Orchard restore points, limit $KEEP"
+    fi
+    # Forget points that no longer exist.
+    if [[ -f $LEDGER ]]; then
+        left=$(snapshots | cut -f1)
+        while IFS=$'\t' read -r name comment; do
+            grep -qxF "$name" <<<"$left" && printf '%s\t%s\n' "$name" "$comment"
+        done <"$LEDGER" >"$LEDGER.new"
+        mv "$LEDGER.new" "$LEDGER"
+        chmod 644 "$LEDGER"
+    fi
+}
+
+# Removing rsync restore points can take a while, so prune in the background when systemd can.
+prune_later() {
+    if [[ -z ${ORCHARD_RESTORE_TEST:-} ]] && command -v systemd-run >/dev/null && [[ -d /run/systemd/system ]]; then
+        systemd-run --no-block --collect --quiet -u "orchard-restore-prune-$(date +%s)" "$0" prune 2>/dev/null || prune
+    else
+        prune
+    fi
 }
 
 case "${1:-list}" in
-    create) create "${2:-}" ;;
-    list) timeshift --list --snapshot-device "$(root_dev)" 2>/dev/null || echo "No restore points yet." ;;
+    create) create "${2:-}"; rc=$?; prune_later; exit $rc ;;
+    list) ts --list 2>/dev/null || echo "No restore points yet." ;;
+    prune) prune ;;
     restore) exec timeshift-launcher ;;
     auto-apt)
         live && exit 0
-        stamp=/var/lib/orchard/last-apt-snapshot
-        mkdir -p /var/lib/orchard
+        stamp=$STATE/last-apt-snapshot
+        mkdir -p "$STATE"
         if [[ ! -f $stamp ]] || [[ $(( $(date +%s) - $(stat -c %Y "$stamp") )) -gt 86400 ]]; then
             touch "$stamp"
             echo "orchard-restore: creating a restore point before package changes"
-            create "Before package changes" >/var/log/orchard/restore.log 2>&1 || true
+            log=${ORCHARD_RESTORE_LOG:-/var/log/orchard/restore.log}
+            mkdir -p "$(dirname "$log")"
+            { create "Before package changes"; prune_later; } >>"$log" 2>&1 || true
         fi
         ;;
-    *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

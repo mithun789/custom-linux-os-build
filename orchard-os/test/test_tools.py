@@ -20,7 +20,125 @@ sys.path.insert(0, str(LIB))
 import orchard_find as of  # noqa: E402
 import orchard_doctor as od  # noqa: E402
 
+import subprocess  # noqa: E402
+
+RESTORE = LIB.parent.parent / "bin" / "orchard-restore"
+
+FAKE_TIMESHIFT = r"""#!/usr/bin/env python3
+import json, os, sys
+state = os.environ["FAKE_TS_STATE"]
+db = json.load(open(state)) if os.path.exists(state) else {"snaps": [], "n": 0}
+a = sys.argv[1:]
+with open(state + ".calls", "a") as f:
+    f.write(" ".join(a) + "\n")
+def opt(name):
+    return a[a.index(name) + 1] if name in a else ""
+if "--list" in a:
+    print("Device : " + opt("--snapshot-device"))
+    print(f"{len(db['snaps'])} snapshots\n\nNum     Name                 Tags  Description\n" + "-" * 60)
+    for i, s in enumerate(db["snaps"]):
+        print(f"{i:<4} >  {s['name']}  {s['tags']:<4}  {s['comment']}")
+elif "--create" in a:
+    db["n"] += 1
+    db["snaps"].append({"name": f"2026-12-{db['n']:02d}_10-00-00", "tags": opt("--tags"),
+                        "comment": opt("--comments")})
+elif "--delete" in a:
+    db["snaps"] = [s for s in db["snaps"] if s["name"] != opt("--snapshot")]
+json.dump(db, open(state, "w"))
+"""
+
+FAKE_FINDMNT = """#!/bin/sh
+case "$*" in
+  *SOURCE*) echo '/dev/vda2[/@]' ;;
+  *FSTYPE*) echo "${FAKE_FSTYPE:-btrfs}" ;;
+  *OPTIONS*) echo 'rw,relatime,ssd,subvol=/@' ;;
+esac
+"""
+
 NOW = dt.datetime(2026, 12, 13, 15, 30)
+
+
+class RestorePoints(unittest.TestCase):
+    """orchard-restore against a stand-in timeshift: old Orchard points are removed, others stay."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        bin_ = base / "bin"
+        bin_.mkdir()
+        for name, text in (("timeshift", FAKE_TIMESHIFT), ("findmnt", FAKE_FINDMNT)):
+            (bin_ / name).write_text(text)
+            (bin_ / name).chmod(0o755)
+        self.state = base / "ts.json"
+        self.env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "FAKE_TS_STATE": str(self.state),
+                    "ORCHARD_RESTORE_TEST": "1", "ORCHARD_RESTORE_STATE": str(base / "state"),
+                    "ORCHARD_RESTORE_CONF": str(base / "restore.conf"), "ORCHARD_RESTORE_LOG": str(base / "log")}
+        self.base = base
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_restore(self, *args, **env):
+        return subprocess.run(["bash", str(RESTORE), *args], env={**self.env, **env}, capture_output=True,
+                              text=True, timeout=60)
+
+    def snaps(self):
+        return json.loads(self.state.read_text())["snaps"]
+
+    def seed(self, snaps):
+        self.state.write_text(json.dumps({"snaps": snaps, "n": len(snaps)}))
+
+    def test_keeps_newest_and_leaves_user_points(self):
+        (self.base / "restore.conf").write_text("# test\nKEEP=3\n")
+        self.seed([{"name": "2026-12-01_10-00-00", "tags": "O", "comment": "Before package changes"},
+                   {"name": "2026-12-02_10-00-00", "tags": "O", "comment": "My own point"},
+                   {"name": "2026-12-03_10-00-00", "tags": "D", "comment": ""},
+                   {"name": "2026-12-04_10-00-00", "tags": "O", "comment": "Before security fixes 2026-12-04"}])
+        for i in range(3):
+            r = self.run_restore("create", f"Restore point")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        names = [s["name"] for s in self.snaps()]
+        comments = [s["comment"] for s in self.snaps()]
+        self.assertIn("My own point", comments)                # made by the user: never removed
+        self.assertIn("2026-12-03_10-00-00", names)            # Timeshift's own daily point stays
+        orchard = [s for s in self.snaps() if s["comment"] != "My own point" and s["tags"] == "O"]
+        self.assertEqual(len(orchard), 3)
+        self.assertNotIn("2026-12-01_10-00-00", names)         # oldest Orchard points went first
+        self.assertNotIn("2026-12-04_10-00-00", names)
+        ledger = (self.base / "state" / "restore-points").read_text().splitlines()
+        self.assertEqual(len(ledger), 3)
+
+    def test_default_keep_is_five(self):
+        for i in range(7):
+            self.run_restore("create")
+        self.assertEqual(len(self.snaps()), 5)
+
+    def test_btrfs_mode_and_plain_device(self):
+        self.run_restore("create")
+        calls = (self.base / "ts.json.calls").read_text()
+        self.assertIn("--btrfs", calls)
+        self.assertNotIn("--rsync", calls)
+        self.assertIn("--snapshot-device /dev/vda2", calls)
+        self.assertNotIn("[/@]", calls)
+        (self.base / "ts.json.calls").unlink()
+        self.run_restore("create", FAKE_FSTYPE="ext4")
+        self.assertIn("--rsync", (self.base / "ts.json.calls").read_text())
+
+    def test_pending_update_point_is_kept(self):
+        self.seed([{"name": f"2026-12-0{i}_10-00-00", "tags": "O", "comment": "Before package changes"}
+                   for i in range(1, 4)])
+        pend = self.base / "state" / "autopilot"
+        pend.mkdir(parents=True)
+        (pend / "pending-check.json").write_text(json.dumps({"snapshot": "2026-12-01_10-00-00", "boots": 0}))
+        self.run_restore("prune", ORCHARD_RESTORE_KEEP="1")
+        self.assertEqual([s["name"] for s in self.snaps()], ["2026-12-01_10-00-00", "2026-12-03_10-00-00"])
+
+    def test_doctor_counts_btrfs_points_from_the_list(self):
+        ledger = self.base / "points"
+        ledger.write_text("2026-12-01_10-00-00\tBefore package changes\n2026-12-03_10-00-00\tRestore point\n")
+        times = od.snapshot_times(snap_dir=self.base / "missing", ledger=ledger)
+        self.assertEqual(len(times), 2)
+        self.assertLess(times[0], times[1])
 
 
 class RuleParse(unittest.TestCase):

@@ -48,7 +48,7 @@ Screenshots come from the automated QEMU test run.
 - ClamAV antivirus with daily scans of Downloads and temp folders (`orchard-guard scan` for on-demand scans, ClamTk for a GUI)
 - Firewall (ufw) on by default: incoming blocked, outgoing allowed
 - auditd records changes to accounts, sudo rules, SSH and services. The journal is kept on disk
-- **Restore points**: Timeshift snapshots, made automatically before package changes (once a day at most) and on demand (`orchard-restore create`)
+- **Restore points**: Timeshift snapshots, made automatically before package changes (once a day at most) and on demand (`orchard-restore create`). Orchard keeps its newest 5 and removes older ones by itself (change it with `KEEP=` in `/etc/orchard/restore.conf`); restore points you make yourself in Timeshift are never removed. On a btrfs install they are instant btrfs snapshots. If the disk is too full for security fixes, Autopilot clears old restore points first and shows a desktop notice when that isn't enough
 - Memory management: zram compressed swap, earlyoom (stops the biggest memory hog before the desktop freezes), tuned swappiness
 
 **Hardware**
