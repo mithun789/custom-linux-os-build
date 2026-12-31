@@ -436,6 +436,8 @@ class ReleaseSteps(unittest.TestCase):
             text = (d / "release-notes.md").read_text()
             self.assertIn("copy /b orchard-os-9.9-amd64.iso.part00 + orchard-os-9.9-amd64.iso.part01 " + iso, text)
             self.assertIn("certutil -hashfile " + iso, text)
+            self.assertIn("cmd /c copy /b orchard-os-9.9-amd64.iso.part00 + orchard-os-9.9-amd64.iso.part01 " + iso, text)
+            self.assertIn("Get-FileHash " + iso + " -Algorithm SHA256", text)
             linux = text.split("```")[1].strip().splitlines()
             res = subprocess.run(" && ".join(linux), shell=True, cwd=out, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)

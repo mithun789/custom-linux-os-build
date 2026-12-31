@@ -280,14 +280,21 @@ jobs:
 
           On macOS use \`shasum -a 256 -c $sum\` for the second line. It should print \`$iso: OK\`.
 
-          **Windows** (Command Prompt, not PowerShell, in the download folder):
+          **Windows, Command Prompt** (in the download folder):
 
           \`\`\`
           copy /b $plus $iso
           certutil -hashfile $iso SHA256
           \`\`\`
 
-          The long number \`certutil\` prints must match the one in \`$sum\` (open it with Notepad).
+          **Windows, PowerShell** (in the download folder; plain \`copy /b\` doesn't work there):
+
+          \`\`\`
+          cmd /c copy /b $plus $iso
+          Get-FileHash $iso -Algorithm SHA256
+          \`\`\`
+
+          The long number \`certutil\` or \`Get-FileHash\` prints must match the one in \`$sum\` (open it with Notepad).
           If it doesn't, \`$psum\` lists each part's checksum, so you can find the part to
           download again (\`sha256sum -c $psum\`, or \`certutil -hashfile $first SHA256\` for one part).
           EOF
