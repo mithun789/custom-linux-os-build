@@ -131,6 +131,12 @@ Scripted install (erases the whole disk):
 sudo orchard-install --disk /dev/sda --user alice --password 'secret-pass' --hostname my-pc --timezone Europe/Berlin --yes
 ```
 
+## Help and docs
+
+- [User guide](docs/user-guide.md): install, updates, restore points, local AI, Orchard Agent's modes
+- [FAQ](docs/faq.md)
+- [Contributing](CONTRIBUTING.md) and [security reports](SECURITY.md)
+
 ## Build the ISO
 
 ```bash
