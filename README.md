@@ -83,7 +83,7 @@ Screenshots come from the automated QEMU test run.
    cat orchard-os-<version>-amd64.iso.part* > orchard-os-<version>-amd64.iso    # Linux and macOS
    sha256sum -c orchard-os-<version>-amd64.iso.sha256                            # macOS: shasum -a 256 -c
    ```
-   On Windows, in Command Prompt: `copy /b orchard-os-<version>-amd64.iso.part00 + orchard-os-<version>-amd64.iso.part01 orchard-os-<version>-amd64.iso`, then `certutil -hashfile orchard-os-<version>-amd64.iso SHA256` and compare the number with the `.sha256` file. Each release's notes show the exact commands.
+   On Windows, in Command Prompt: `copy /b orchard-os-<version>-amd64.iso.part00 + orchard-os-<version>-amd64.iso.part01 orchard-os-<version>-amd64.iso`, then `certutil -hashfile orchard-os-<version>-amd64.iso SHA256` and compare the number with the `.sha256` file. In PowerShell, put `cmd /c` in front of the `copy /b` line and check with `Get-FileHash orchard-os-<version>-amd64.iso -Algorithm SHA256`. Each release's notes show the exact commands.
 2. Write it to a USB stick (4 GB or larger) with balenaEtcher, Rufus (DD mode), or:
    ```bash
    sudo dd if=orchard-os-<version>-amd64.iso of=/dev/sdX bs=4M status=progress conv=fsync
