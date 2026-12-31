@@ -7,3 +7,13 @@ Type=oneshot
 ExecStart=/usr/bin/orchard-guard check
 Nice=10
 IOSchedulingClass=idle
+# Sandboxing: Guard only reads the system. No PrivateTmp, because it looks at programs running from /tmp.
+ProtectSystem=strict
+StateDirectory=orchard-guard
+LogsDirectory=orchard
+ProtectHome=read-only
+NoNewPrivileges=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes

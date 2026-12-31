@@ -10,3 +10,5 @@ Nice=10
 IOSchedulingClass=idle
 # Security updates can include large packages (kernels, browsers).
 TimeoutStartSec=2h
+# Not sandboxed on purpose: it installs packages (which write /usr, /etc and /boot and run their
+# own scripts) and makes Timeshift restore points.

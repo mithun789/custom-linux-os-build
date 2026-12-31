@@ -8,3 +8,11 @@ Type=oneshot
 ExecStart=/usr/bin/orchard-autopilot refresh
 Nice=10
 IOSchedulingClass=idle
+# Sandboxing: it only reads the system and writes its own state under /var.
+ProtectSystem=full
+ProtectHome=read-only
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes

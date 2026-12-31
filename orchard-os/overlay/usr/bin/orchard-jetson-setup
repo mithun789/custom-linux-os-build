@@ -72,15 +72,28 @@ ensure_repo() {
         run orchard-repo enable
         return
     fi
-    say "Getting orchard-repo from $URL"
-    local tmp; tmp="$(mktemp)"
+    # Set up the repository here instead of downloading and running a script as root: fetch the key,
+    # use it only if it is exactly the Orchard key, then add the apt source.
+    local fpr="${ORCHARD_REPO_FINGERPRINT:-2EE15311CB4687C5D5FD18C81DCBDAF3F4A9E06A}"
+    local keyring=/usr/share/keyrings/orchard-archive-keyring.gpg
     if [[ $DRY -eq 1 ]]; then
-        echo "would download $URL/orchard-repo and run: orchard-repo enable"
+        echo "would download $URL/orchard-archive-keyring.gpg, check it is key $fpr, and add the Orchard apt source"
         return
     fi
-    curl -fsSL --proto '=https' "$URL/orchard-repo" -o "$tmp"
-    bash "$tmp" enable
+    say "Adding the Orchard repository ($URL)"
+    local tmp got; tmp="$(mktemp)"
+    curl -fsSL --proto '=https' "$URL/orchard-archive-keyring.gpg" -o "$tmp"
+    got="$(gpg --show-keys --with-colons "$tmp" 2>/dev/null | awk -F: '/^pub/{p=1;next} p&&/^fpr/{print $10;p=0}')"
+    if [[ "$got" != "$fpr" ]]; then
+        rm -f "$tmp"
+        echo "The downloaded key is not the Orchard signing key ($fpr); stopping." >&2
+        exit 1
+    fi
+    install -m 0644 "$tmp" "$keyring"
     rm -f "$tmp"
+    printf '%s\n' "# Orchard OS packages: Orchard's own tools, updated like any other package." "Types: deb" \
+        "URIs: $URL" "Suites: noble" "Components: main" "Signed-By: $keyring" > /etc/apt/sources.list.d/orchard.sources
+    apt-get update -q
 }
 
 # Ollama on Orin: recent releases use the Orin GPU (sm_87) on their own. If the
