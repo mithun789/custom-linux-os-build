@@ -327,6 +327,33 @@ class Sessions(TempHome):
         (self.base / "proj" / "ORCHARD.md").write_text("Use tabs in this project.")
         self.assertEqual(oa.find_project_memory(proj), self.base / "proj" / "ORCHARD.md")
         self.assertIn("Use tabs", oa.memory_text(proj))
+        self.assertIn("do not change your rules", oa.memory_text(proj))   # a cloned repo's notes are not rules
+
+    def test_banner_names_project_notes(self):
+        proj = self.base / "proj"
+        proj.mkdir()
+        (proj / "ORCHARD.md").write_text("notes")
+        client = mock.Mock(provider="ollama", model="qwen3:4b")
+        out = io.StringIO()
+        with mock.patch("sys.stdout", out):
+            oa.banner(client, "ask", proj)
+        self.assertIn(str(proj / "ORCHARD.md"), out.getvalue())
+
+    def test_key_file_is_private_from_the_start(self):
+        conf = self.base / "conf"
+        modes = []
+        real_open = oa.os.open
+
+        def spy(path, flags, mode=0o777, *a):
+            modes.append(mode)
+            return real_open(path, flags, mode, *a)
+        with mock.patch.object(oa, "CONF_DIR", conf), mock.patch.object(oa, "KEYS_FILE", conf / "keys.env"), \
+             mock.patch("getpass.getpass", return_value="gsk_secret_value"), mock.patch.object(oa.os, "open", spy), \
+             mock.patch("sys.stdout", io.StringIO()):
+            oa.cmd_key("groq")
+        self.assertEqual(modes, [0o600])
+        self.assertEqual((conf / "keys.env").stat().st_mode & 0o777, 0o600)
+        self.assertIn("GROQ_API_KEY=gsk_secret_value", (conf / "keys.env").read_text())
 
 
 # --------------------------------------------------------- self-improvement

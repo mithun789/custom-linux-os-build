@@ -386,6 +386,10 @@ def test_installed(disk, work, out):
                 f"installed-{fw}-kernel-hwe": "uname -r | grep -qE '^(7|[89])\\.'",
                 f"installed-{fw}-autopilot-timer": "systemctl is-enabled orchard-autopilot.timer",
                 f"installed-{fw}-autopilot-boot-check": "echo orchard123 | sudo -S orchard-autopilot boot-check",
+                # The sandboxed units start (a missing folder or a read-only path would fail them).
+                f"installed-{fw}-sandboxed-units": "echo orchard123 | sudo -S systemctl start orchard-guard.service "
+                                                   "orchard-autopilot-boot-check.service && "
+                                                   "test \"$(systemctl show -p Result --value orchard-guard.service)\" = success",
                 f"installed-{fw}-autopilot-plan": "orchard-autopilot plan --offline",
                 f"installed-{fw}-security-fixes": "systemctl is-enabled orchard-security-updates.timer && "
                                                   "apt-config dump | grep -q 'APT::Periodic::Unattended-Upgrade \"0\"'",
@@ -401,6 +405,12 @@ def test_installed(disk, work, out):
                 checks[f"installed-{fw}-state"] = SB_CHECK
             for name, cmd in checks.items():
                 record(name, vm.run(cmd, timeout=180) == 0)
+            if fw == "bios":
+                # Autopilot's refresh unit, sandboxed, downloads package lists: give it longer.
+                record(f"installed-{fw}-sandboxed-refresh",
+                       vm.run("echo orchard123 | sudo -S systemctl start orchard-autopilot.service && "
+                              "test \"$(systemctl show -p Result --value orchard-autopilot.service)\" = success",
+                              timeout=900) == 0)
             vm.run("systemctl --failed --no-legend | tee /dev/stderr | wc -l")
             time.sleep(20 * SLOW)
             vm.screenshot(out / f"installed-login-{fw}.png")

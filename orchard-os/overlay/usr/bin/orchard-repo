@@ -14,6 +14,8 @@ set -euo pipefail
 
 URL="${ORCHARD_REPO_URL:-https://mithun789.github.io/custom-linux-os-build/apt}"
 KEYRING=/usr/share/keyrings/orchard-archive-keyring.gpg
+# The Orchard repository's signing key. A downloaded key is used only if it is exactly this one.
+KEY_FPR="${ORCHARD_REPO_FINGERPRINT:-2EE15311CB4687C5D5FD18C81DCBDAF3F4A9E06A}"
 SOURCES=/etc/apt/sources.list.d/orchard.sources
 CORE="orchard-ai orchard-system"
 DESKTOP="orchard-os"
@@ -51,10 +53,12 @@ enable() {
         echo "Downloading the Orchard signing key from $URL"
         local tmp; tmp="$(mktemp)"
         curl -fsSL --proto '=https' "$URL/orchard-archive-keyring.gpg" -o "$tmp"
-        # A key file, not a web page.
-        if ! gpg --show-keys "$tmp" >/dev/null 2>&1; then
+        # A key file, not a web page, and exactly the Orchard key (one key, the pinned fingerprint).
+        local fprs; fprs="$(gpg --show-keys --with-colons "$tmp" 2>/dev/null | awk -F: '/^pub/{p=1;next} p&&/^fpr/{print $10;p=0}')"
+        if [[ "$fprs" != "$KEY_FPR" ]]; then
             rm -f "$tmp"
-            echo "The download is not a signing key; nothing was changed." >&2
+            echo "The downloaded key is not the Orchard signing key ($KEY_FPR); nothing was changed." >&2
+            echo "Got: ${fprs:-no key}" >&2
             exit 1
         fi
         install -m 0644 "$tmp" "$KEYRING"

@@ -36,7 +36,7 @@ jobs:
       version: ${{ steps.build.outputs.version }}
       signed: ${{ steps.key.outputs.signed }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           fetch-depth: 0  # the package version counts the commits
 
@@ -59,6 +59,12 @@ jobs:
           fpr="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/{print $10; exit}')"
           gpg --export "$fpr" > "$RUNNER_TEMP/orchard-archive-keyring.gpg"
           echo "Signing key $fpr"
+          # orchard-repo and orchard-jetson-setup only accept the key they pin; stop before shipping a mismatch.
+          pinned="$(sed -n 's/^KEY_FPR="${ORCHARD_REPO_FINGERPRINT:-\([0-9A-F]*\)}"$/\1/p' orchard-os/overlay/usr/bin/orchard-repo)"
+          if [ "$fpr" != "$pinned" ]; then
+            echo "::error::The signing key ($fpr) is not the key pinned in orchard-repo ($pinned). Update KEY_FPR in orchard-repo and orchard-jetson-setup."
+            exit 1
+          fi
           echo "signed=true" >> "$GITHUB_OUTPUT"
 
       - name: Build the Orchard packages
@@ -74,7 +80,7 @@ jobs:
           ls -la debs
           for d in debs/*.deb; do dpkg-deb --info "$d" >/dev/null; done
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: orchard-debs
           path: debs/
@@ -92,12 +98,12 @@ jobs:
           - { arch: amd64, mode: desktop }
           - { arch: arm64, mode: core }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           name: orchard-debs
           path: debs
-      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130  # v3
         if: matrix.arch != 'amd64'
         with:
           platforms: ${{ matrix.arch }}
@@ -118,8 +124,8 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}apt/
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           name: orchard-debs
           path: debs
@@ -141,12 +147,12 @@ jobs:
           cp orchard-os/overlay/usr/bin/orchard-jetson-setup site/apt/orchard-jetson-setup 2>/dev/null || true
           python3 orchard-os/packaging/make-site-index.py site "${{ needs.build.outputs.version }}" "$fpr"
           find site -type f | sort
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b  # v5
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa  # v3
         with:
           path: site
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e  # v4
 
       - name: Check the published repository with apt
         run: |

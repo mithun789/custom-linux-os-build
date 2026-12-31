@@ -6,3 +6,11 @@ After=graphical.target network-online.target
 Type=oneshot
 ExecStart=/usr/bin/orchard-autopilot boot-check
 SuccessExitStatus=1
+# Sandboxing: it only reads the system and writes its own state under /var.
+ProtectSystem=full
+ProtectHome=read-only
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes

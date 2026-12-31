@@ -167,5 +167,71 @@ class Build(unittest.TestCase):
             self.assertTrue((repo / f).exists(), f)
 
 
+class Hardening(unittest.TestCase):
+    """Small security fixes from the Dec 31 review."""
+    OVERLAY = ROOT / "overlay"
+
+    def unit(self, name):
+        return (self.OVERLAY / "etc/systemd/system" / name).read_text()
+
+    def test_read_only_services_are_sandboxed(self):
+        for name in ("orchard-autopilot.service", "orchard-autopilot-boot-check.service", "orchard-guard.service",
+                     "orchard-scan.service"):
+            u = self.unit(name)
+            for opt in ("ProtectSystem=", "ProtectHome=read-only", "NoNewPrivileges=yes"):
+                self.assertIn(opt, u, name)
+        self.assertNotIn("PrivateTmp=", self.unit("orchard-guard.service"))   # it watches /tmp
+        self.assertNotIn("PrivateTmp=", self.unit("orchard-scan.service"))    # it scans /tmp
+        self.assertIn("PrivateNetwork=yes", self.unit("orchard-scan.service"))
+        self.assertNotIn("ProtectSystem", self.unit("orchard-security-updates.service"))  # installs packages
+        self.assertIn("StateDirectory=orchard-guard", self.unit("orchard-guard.service"))
+
+    def test_signing_key_is_pinned_everywhere(self):
+        fprs = set()
+        for script in ("orchard-repo", "orchard-jetson-setup"):
+            text = (self.OVERLAY / "usr/bin" / script).read_text()
+            fprs |= set(re.findall(r"ORCHARD_REPO_FINGERPRINT:-([0-9A-F]{40})", text))
+            self.assertIn("--show-keys --with-colons", text)
+        self.assertEqual(len(fprs), 1, fprs)
+        self.assertNotIn('bash "$tmp" enable', (self.OVERLAY / "usr/bin/orchard-jetson-setup").read_text())
+
+    def test_no_fixed_tmp_paths_and_checked_archive(self):
+        ai = (self.OVERLAY / "usr/bin/orchard-ai").read_text()
+        self.assertNotIn("/tmp/ollama-install.sh", ai)
+        self.assertIn("sha256sum.txt", ai)
+        guard = (self.OVERLAY / "usr/bin/orchard-guard").read_text()
+        self.assertNotIn("/tmp/*/bin/*", guard)
+
+    def test_guard_reports_programs_in_tmp_subfolders(self):
+        guard = (self.OVERLAY / "usr/bin/orchard-guard").read_text()
+        body = guard[guard.index("check_tmp_exec() {"):]
+        body = body[:body.index("\n}\n") + 3]
+        with tempfile.TemporaryDirectory() as d:
+            fake = Path(d) / "proc"
+            for pid, exe in (("101", "/tmp/x/bin/miner"), ("102", "/tmp/calamares-root-ab/usr/bin/apt"),
+                             ("103", "/usr/bin/bash")):
+                (fake / pid).mkdir(parents=True)
+                (fake / pid / "exe").symlink_to(exe)
+                (fake / pid / "cmdline").write_text(exe + "\0")
+            sh = (f"STATE={d}; alert() {{ echo \"$3\"; }}\n" + body.replace("/proc/[0-9]*", f"{fake}/[0-9]*")
+                  .replace('${pid#/proc/}', '${pid##*/}') + "\ncheck_tmp_exec\n")
+            out = subprocess.run(["bash", "-c", sh], capture_output=True, text=True).stdout
+        self.assertIn("/tmp/x/bin/miner", out)
+        self.assertNotIn("calamares-root", out)
+        self.assertNotIn("/usr/bin/bash", out)
+
+    def test_workflows_pin_actions_and_limit_writes(self):
+        wf = ROOT.parent / ".github" / "workflows"
+        for f in wf.glob("*.yml"):
+            for line in f.read_text().splitlines():
+                if "uses:" in line and not line.strip().startswith("#"):
+                    self.assertRegex(line, r"uses: [\w./-]+@[0-9a-f]{40}", f"{f.name}: {line.strip()}")
+        iso = (wf / "orchard-iso.yml").read_text()
+        top = iso[:iso.index("\njobs:")]
+        self.assertIn("contents: read", top)
+        self.assertNotIn("contents: write", top)
+        self.assertIn("permissions:\n      contents: write", iso)   # the release job only
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

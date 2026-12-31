@@ -58,8 +58,9 @@ check_tmp_exec() {
     for pid in /proc/[0-9]*; do
         exe=$(readlink "$pid/exe" 2>/dev/null) || continue
         case "$exe" in
-            # Installers and chroots mount a whole system under /tmp: not suspicious.
-            /tmp/calamares-root-*|/tmp/*/usr/*|/tmp/*/bin/*|/tmp/*/sbin/*|/tmp/*/lib/*|/var/tmp/*/usr/*) continue ;;
+            # The installer mounts the new system under /tmp/calamares-root-*: not suspicious.
+            # Nothing else under /tmp is skipped, so /tmp/x/bin/miner is reported.
+            /tmp/calamares-root-*) continue ;;
         esac
         case "$exe" in
             /tmp/*|/dev/shm/*|/var/tmp/*|*"(deleted)")

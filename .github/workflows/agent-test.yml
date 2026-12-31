@@ -5,6 +5,9 @@ on:
     paths: ["orchard-os/overlay/usr/lib/orchard/orchard_agent.py", "orchard-os/overlay/usr/lib/orchard/orchard_autopilot.py", "orchard-os/overlay/usr/bin/orchard-ai", ".github/workflows/agent-test.yml"]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   agent-real-model:
     # Runs Orchard Agent against real local models in Ollama.
@@ -17,7 +20,7 @@ jobs:
       matrix:
         model: ["qwen3:1.7b", "qwen3:4b", "llama3.2:3b", "qwen2.5:3b"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       - name: Install Ollama with orchard-ai setup (the same path users run)
         run: |

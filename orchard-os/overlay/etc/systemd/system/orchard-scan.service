@@ -5,4 +5,14 @@ Description=Orchard Guard daily antivirus scan of downloads and temp folders
 Type=oneshot
 Nice=19
 IOSchedulingClass=idle
+# Sandboxing: the scan reads files and writes only its log; it needs no network.
+ProtectSystem=strict
+ReadWritePaths=-/var/log/clamav
+ProtectHome=read-only
+PrivateNetwork=yes
+NoNewPrivileges=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
 ExecStart=/bin/sh -c 'clamscan -r -i --no-summary /home/*/Downloads /tmp /var/tmp /dev/shm 2>/dev/null | sed "s/^/FOUND-SCAN /" >> /var/log/clamav/clamav.log; exit 0'

@@ -85,11 +85,23 @@ cmd_setup() {
     systemctl stop ollama 2>/dev/null || true
     rm -rf /usr/local/lib/ollama
     echo "==> Installing Ollama (official installer, adds NVIDIA CUDA / AMD ROCm support when a GPU is found)"
-    if ! curl -fsSL https://ollama.com/install.sh -o /tmp/ollama-install.sh || ! sh /tmp/ollama-install.sh; then
+    local inst; inst="$(mktemp)"   # private file, not a fixed /tmp name another user could plant
+    if ! curl -fsSL --proto '=https' https://ollama.com/install.sh -o "$inst" || ! sh "$inst"; then
         echo "==> Official installer failed, installing the release archive from GitHub"
+        local arch dir; arch="$(dpkg --print-architecture)"; dir="$(mktemp -d)"
+        local rel=https://github.com/ollama/ollama/releases/latest/download
+        curl -fL --proto '=https' --progress-bar "$rel/ollama-linux-$arch.tar.zst" -o "$dir/ollama-linux-$arch.tar.zst"
+        curl -fsSL --proto '=https' "$rel/sha256sum.txt" -o "$dir/sha256sum.txt"
+        # Check the archive against the release's own checksum list before unpacking it as root.
+        if ! (cd "$dir" && grep -E "[ *]\.?/?ollama-linux-$arch\.tar\.zst$" sha256sum.txt | sed 's#\./##' \
+                | sha256sum -c -); then
+            rm -rf "$dir" "$inst"
+            echo "The downloaded Ollama archive does not match its checksum; nothing was installed." >&2
+            return 1
+        fi
         mkdir -p /usr/local/lib/ollama
-        curl -fL --progress-bar "https://github.com/ollama/ollama/releases/latest/download/ollama-linux-$(dpkg --print-architecture).tar.zst" \
-            | zstd -d | tar -xf - -C /usr/local
+        zstd -dc "$dir/ollama-linux-$arch.tar.zst" | tar -xf - -C /usr/local
+        rm -rf "$dir"
         id ollama >/dev/null 2>&1 || useradd -r -s /bin/false -U -m -d /usr/share/ollama ollama
         cat > /etc/systemd/system/ollama.service <<'UNIT'
 [Unit]
@@ -107,7 +119,7 @@ RestartSec=3
 WantedBy=multi-user.target
 UNIT
     fi
-    rm -f /tmp/ollama-install.sh
+    rm -f "$inst"
     # Keep the API on this computer only.
     mkdir -p /etc/systemd/system/ollama.service.d
     printf '[Service]\nEnvironment="OLLAMA_HOST=127.0.0.1:11434"\nEnvironment="OLLAMA_KEEP_ALIVE=10m"\n' \
