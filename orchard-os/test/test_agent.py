@@ -643,6 +643,39 @@ class Autopilot(unittest.TestCase):
             self.assertEqual(ap.main(["security", "--timer"]), 0)
             gather.assert_not_called()
 
+    def test_disk_full_prunes_restore_points_and_tells_the_user(self):
+        plan = ap.build_plan(SIM, URIS)
+        full = ["only 900 MB free on the system disk; about 1.5 GB is needed"]
+        with mock.patch.object(ap, "need_root"), mock.patch.object(ap, "is_live", return_value=False), \
+             mock.patch.object(ap, "gather", return_value=plan), \
+             mock.patch.object(ap, "preflight", side_effect=[full, full]), \
+             mock.patch.object(ap.shutil, "which", return_value="/usr/bin/orchard-restore"), \
+             mock.patch.object(ap, "sh", return_value=(0, "", "")) as sh, \
+             mock.patch.object(ap, "notify_users") as notify, \
+             mock.patch.object(ap, "install_security") as install:
+            self.assertEqual(ap.main(["security", "--timer"]), 5)
+        sh.assert_any_call("orchard-restore prune", timeout=1800)
+        install.assert_not_called()
+        title, body = notify.call_args[0][:2]
+        self.assertIn("disk space", title)
+        self.assertIn("900 MB free", body)
+
+    def test_disk_freed_by_pruning_lets_fixes_install(self):
+        plan = ap.build_plan(SIM, URIS)
+        full = ["only 900 MB free on the system disk; about 1.5 GB is needed"]
+        healthy = {"failed_units": [], "dpkg_ok": True, "display_manager": "active", "network": "connected"}
+        with mock.patch.object(ap, "need_root"), mock.patch.object(ap, "is_live", return_value=False), \
+             mock.patch.object(ap, "gather", return_value=plan), \
+             mock.patch.object(ap, "preflight", side_effect=[full, []]), \
+             mock.patch.object(ap.shutil, "which", return_value="/usr/bin/orchard-restore"), \
+             mock.patch.object(ap, "sh", return_value=(0, "", "")), \
+             mock.patch.object(ap, "health_snapshot", return_value=healthy), \
+             mock.patch.object(ap, "make_snapshot", return_value=("2026-12-31_10-00-00", "")), \
+             mock.patch.object(ap, "notify_users"), \
+             mock.patch.object(ap, "install_security", return_value=0) as install:
+            self.assertEqual(ap.main(["security", "--timer"]), 0)
+        install.assert_called_once()
+
     def test_security_run_installs_with_restore_point(self):
         plan = ap.build_plan(SIM, URIS)
         healthy = {"failed_units": [], "dpkg_ok": True, "display_manager": "active", "network": "connected"}
